@@ -176,12 +176,13 @@ void nowPlaying(const Canvas& canvas, const Palette& theme, const PlaybackSnapsh
 }
 
 void drawLibrary(const Canvas& canvas, const Palette& theme, const LibraryView& view,
-                 const LibraryStatus& status) {
+                 const LibraryStatus& status, const char* message) {
     for (unsigned i = 0; i < libraryTabs.size(); ++i) {
         canvas.button(libraryTabs[i], theme, i == static_cast<unsigned>(view.tab()));
     }
     std::string context;
-    if (status.scanning) context = "Scanning music...";
+    if (message) context = message;
+    else if (status.scanning) context = "Scanning music...";
     else if (!status.library) context = "Library service unavailable";
     else if (!status.library->available) context = "Music folder could not be opened";
     else if (status.library->limited) context = "Scan limit reached";
@@ -212,39 +213,140 @@ void drawLibrary(const Canvas& canvas, const Palette& theme, const LibraryView& 
         const auto label = shortened(row.label, 52);
         const auto hint = shortened(row.hint, 22);
         canvas.text(label.c_str(), 22, rect.y + 4, 0.51f, focused ? theme.accent : theme.text,
-                    C2D_AlignLeft, hint.empty() ? 270 : 175);
+                    C2D_AlignLeft, hint.empty() ? (row.track ? 241 : 270) : 172);
         if (!hint.empty()) {
-            canvas.text(hint.c_str(), 298, rect.y + 6, 0.42f, theme.muted, C2D_AlignRight, 88);
+            canvas.text(hint.c_str(), row.track ? 265 : 298, rect.y + 6,
+                        0.42f, theme.muted, C2D_AlignRight, row.track ? 68 : 88);
+        }
+        if (row.track) {
+            canvas.button(libraryRowOptions[i], theme, false);
         }
     }
     if (view.first()) canvas.button(libraryPages[0], theme, false);
     if (view.first() + LibraryView::pageSize < rows.size()) canvas.button(libraryPages[1], theme, false);
-    const auto page = std::to_string(view.first() / LibraryView::pageSize + 1) + " / " +
-        std::to_string((rows.size() + LibraryView::pageSize - 1) / LibraryView::pageSize);
+    canvas.button(libraryActions, theme, false);
+}
+
+std::string trackName(const PlaybackController& controller, const std::string& path) {
+    if (const auto* track = controller.lookup(path)) return track->title;
+    return std::string(fileName(path));
+}
+
+const char* repeatName(RepeatMode repeat) {
+    switch (repeat) {
+        case RepeatMode::One: return "Repeat: song";
+        case RepeatMode::All: return "Repeat: queue";
+        case RepeatMode::Off: return "Repeat: off";
+    }
+    return "Repeat";
+}
+
+void drawCollection(const Canvas& canvas, const Palette& theme, const PlayerView& view,
+                    const PlaybackController& controller, bool saveFailed) {
+    const bool queue = view.screen == Screen::Queue;
+    const auto count = itemCount(view, controller);
+    const auto first = (view.itemFocus / LibraryView::pageSize) * LibraryView::pageSize;
+    std::string context;
+    if (queue) {
+        canvas.button(queueControls[0], theme, controller.queue.shuffle(),
+                      controller.queue.shuffle() ? "Shuffle: on" : "Shuffle: off");
+        canvas.button(queueControls[1], theme, controller.queue.repeat() != RepeatMode::Off,
+                      repeatName(controller.queue.repeat()));
+        context = std::to_string(count) + (count == 1 ? " track in queue" : " tracks in queue");
+    } else if (view.playlist) {
+        for (const auto& control : playlistControls) canvas.button(control, theme, false);
+        context = controller.data.playlists[*view.playlist].name;
+    } else {
+        if (!view.history) canvas.button(listControls[0], theme, false);
+        if (!view.history && !view.pickingPlaylist && count) canvas.button(listControls[1], theme, false);
+        if (!view.pickingPlaylist) canvas.button(listControls[2], theme, view.history,
+                                                 view.history ? "Playlists" : "History");
+        context = view.history ? "Recently played" : (view.pickingPlaylist ? "Choose a playlist" : "Playlists");
+    }
+    const auto caption = shortened(view.message ? view.message : (saveFailed ? "Could not save to SD" : context), 52);
+    canvas.text(caption.c_str(), 12, 80, 0.44f, saveFailed ? theme.error : theme.muted, C2D_AlignLeft, 296);
+    if (!count) {
+        const char* empty = queue ? "Add songs from Library" : view.history ? "No playback history" :
+                            view.playlist ? "This playlist is empty" : "Create a playlist";
+        canvas.text(empty, 160, 134, 0.56f, theme.muted, C2D_AlignCenter);
+        return;
+    }
+    for (unsigned i = 0; i < libraryRows.size() && first + i < count; ++i) {
+        const auto index = first + i;
+        const auto rect = libraryRows[i].bounds;
+        const bool selected = index == view.itemFocus;
+        std::string label, hint;
+        if (queue) {
+            label = trackName(controller, *controller.queue.path(index));
+            if (index == controller.queue.cursor()) hint = "Current";
+        } else if (view.history) {
+            const auto& entry = controller.data.history[index];
+            label = entry.title.empty() ? trackName(controller, entry.path) : entry.title;
+        } else if (view.playlist) {
+            label = trackName(controller, controller.data.playlists[*view.playlist].tracks[index]);
+            hint = std::to_string(index + 1);
+        } else {
+            const auto& list = controller.data.playlists[index];
+            label = list.name;
+            hint = std::to_string(list.tracks.size());
+        }
+        Canvas::rect(rect, selected ? theme.raised : theme.panel);
+        if (selected) Canvas::rect({rect.x, rect.y, 3, rect.height}, theme.accent);
+        label = shortened(label, 48);
+        canvas.text(label.c_str(), 22, rect.y + 4, 0.51f, selected ? theme.accent : theme.text,
+                    C2D_AlignLeft, hint.empty() ? 270 : 200);
+        if (!hint.empty()) {
+            canvas.text(hint.c_str(), 298, rect.y + 6, 0.42f, theme.muted, C2D_AlignRight, 78);
+        }
+    }
+    if (first) canvas.button(libraryPages[0], theme, false);
+    if (first + LibraryView::pageSize < count) canvas.button(libraryPages[1], theme, false);
+    const auto page = std::to_string(first / LibraryView::pageSize + 1) + " / " +
+        std::to_string((count + LibraryView::pageSize - 1) / LibraryView::pageSize);
     canvas.text(page.c_str(), 160, 215, 0.48f, theme.muted, C2D_AlignCenter);
 }
 
 void drawControls(const Canvas& canvas, const Palette& theme, const PlayerView& view,
                   const PlaybackSnapshot& playback, const LibraryView& library,
-                  const LibraryStatus& status) {
+                  const LibraryStatus& status, const PlaybackController& controller, bool saveFailed) {
     canvas.button(tabs[0], theme, view.screen == Screen::Player);
     canvas.button(tabs[1], theme, view.screen == Screen::Library);
-    canvas.button(tabs[2], theme, view.screen == Screen::Settings);
+    canvas.button(tabs[2], theme, view.screen == Screen::Queue);
+    canvas.button(tabs[3], theme, view.screen == Screen::Lists);
+    canvas.button(tabs[4], theme, view.screen == Screen::Settings);
 
     switch (view.screen) {
         case Screen::Player: {
             const bool playing = playback.state == AudioState::Playing;
-            canvas.text("Transport", 12, 57, 0.58f, theme.text);
-            canvas.button(playerControls[0], theme, false);
-            canvas.button(playerControls[1], theme, view.playerFocus == 0, playing ? "Pause" : "Play");
-            canvas.button(playerControls[2], theme, false);
-            canvas.button(playerControls[3], theme, view.playerFocus == 1);
-            canvas.text("X  Play / Pause     L / R  Seek     Y  Library",
+            const bool savedTrack = playback.state == AudioState::Idle && !controller.data.settings.lastPath.empty();
+            for (unsigned i = 0; i < playerControls.size(); ++i) {
+                const char* label = i == 1 ? (playing ? "Pause" : savedTrack ? "Resume" : "Play") : nullptr;
+                canvas.button(playerControls[i], theme, (i == 1 && !view.playerFocus) ||
+                              (i == 3 && view.playerFocus == 1), label);
+            }
+            const auto volume = "Volume " + std::to_string(controller.data.settings.volume) + "%";
+            canvas.text(volume.c_str(), 160, 190, 0.48f, theme.text, C2D_AlignCenter);
+            canvas.text(saveFailed ? "Could not save to SD" : "X  Play / Pause     L / R  Track     Y  Library",
                         160, 214, 0.43f, theme.muted, C2D_AlignCenter);
             break;
         }
         case Screen::Library:
-            drawLibrary(canvas, theme, library, status);
+            drawLibrary(canvas, theme, library, status, view.message);
+            break;
+        case Screen::Queue:
+        case Screen::Lists:
+            drawCollection(canvas, theme, view, controller, saveFailed);
+            break;
+        case Screen::TrackMenu:
+            for (unsigned i = 0; i < trackControls.size(); ++i) {
+                if (view.trackOption || i == 3) {
+                    canvas.button(trackControls[i], theme, i == view.trackMenuFocus);
+                }
+            }
+            if (view.trackOption) {
+                const auto name = shortened(view.trackOption->title, 50);
+                canvas.text(name.c_str(), 160, 214, 0.43f, theme.muted, C2D_AlignCenter, 296);
+            }
             break;
         case Screen::Sources:
             for (unsigned index = 0; index < sourceControls.size(); ++index) {
@@ -266,8 +368,10 @@ void drawControls(const Canvas& canvas, const Palette& theme, const PlayerView& 
                 canvas.button(settingsControls[i], theme, view.settingsFocus == i,
                               i == 0 ? (view.lightTheme ? "Theme: Daylight" : "Theme: Graphite") : nullptr);
             }
-            canvas.text(view.invalidRoot ? "Enter a path starting with sdmc:/" : "Poket Music 0.0.1",
-                        160, 220, 0.44f, view.invalidRoot ? theme.error : theme.muted, C2D_AlignCenter);
+            canvas.text(view.invalidRoot ? "Enter a path starting with sdmc:/" :
+                        saveFailed ? "Could not save to SD" : "Poket Music 0.0.1",
+                        160, 220, 0.44f, view.invalidRoot || saveFailed ? theme.error : theme.muted,
+                        C2D_AlignCenter);
             break;
     }
 }
@@ -312,7 +416,8 @@ PlayerUi::~PlayerUi() {
 }
 
 void PlayerUi::draw(const PlayerView& view, const PlaybackSnapshot& playback, const LibraryView& library,
-                    const LibraryStatus& status, const CoverResult& cover) {
+                    const LibraryStatus& status, const CoverResult& cover, const PlaybackController& controller,
+                    bool saveFailed) {
     if (!C3D_FrameBegin(C3D_FRAME_SYNCDRAW)) {
         return;
     }
@@ -346,7 +451,7 @@ void PlayerUi::draw(const PlayerView& view, const PlaybackSnapshot& playback, co
 
     C2D_TargetClear(bottom_, theme.background);
     C2D_SceneBegin(bottom_);
-    drawControls(canvas, theme, view, playback, library, status);
+    drawControls(canvas, theme, view, playback, library, status, controller, saveFailed);
     C3D_FrameEnd(0);
 }
 

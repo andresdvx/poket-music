@@ -22,6 +22,7 @@ public:
     void search(std::string query);
     bool back();
     const Track* activate();
+    const Track* focusedTrack() const { return rows_.empty() ? nullptr : rows_[focus_].track; }
     void move(bool forward);
     void page(bool forward);
     bool selectVisible(unsigned row);

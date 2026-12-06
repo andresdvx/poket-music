@@ -179,14 +179,20 @@ void AudioEngine::send(AudioCommand command) {
     }
 }
 
-void AudioEngine::play(std::shared_ptr<const Track> track) {
+void AudioEngine::play(std::shared_ptr<const Track> track, unsigned resumeSeconds) {
     if (worker_ && track) {
         LightLock_Lock(&commandLock_);
         command_ = AudioCommand::File;
         pendingTrack_ = std::move(track);
+        pendingPosition_ = resumeSeconds;
         LightLock_Unlock(&commandLock_);
         LightEvent_Signal(&wake_);
     }
+}
+
+void AudioEngine::setVolume(unsigned percent) {
+    volume_ = std::min(percent, 100U);
+    if (worker_) LightEvent_Signal(&wake_);
 }
 
 void AudioEngine::onAptEvent(APT_HookType event, void* context) {
@@ -205,6 +211,7 @@ void AudioEngine::run() {
     bool active = false;
     bool paused = false;
     bool endOfInput = false;
+    unsigned currentVolume = 100;
     unsigned rate = 0;
     unsigned channels = 0;
     std::uint64_t total = 0;
@@ -217,10 +224,11 @@ void AudioEngine::run() {
         view.detail = detail;
         publish(view);
     };
-    const auto finish = [&](AudioState state, const char* detail = nullptr) {
+    const auto finish = [&](AudioState state, const char* detail = nullptr, AudioEnd end = AudioEnd::None) {
         output.close();
         decoder.reset();
         active = false;
+        view.end = end;
         report(state, detail);
     };
 
@@ -229,6 +237,7 @@ void AudioEngine::run() {
         const auto command = command_;
         command_ = AudioCommand::None;
         auto requested = std::move(pendingTrack_);
+        const auto resumeSeconds = pendingPosition_;
         LightLock_Unlock(&commandLock_);
         if (command == AudioCommand::Exit) {
             return;
@@ -265,16 +274,28 @@ void AudioEngine::run() {
                 path = vorbisPath;
             }
             if (path && (!decoder || !decoder->open(path))) {
-                finish(AudioState::Error, "Missing or invalid audio file.");
+                finish(AudioState::Error, "Missing or invalid audio file.", AudioEnd::InvalidFile);
                 continue;
             }
             rate = decoder ? decoder->rate() : toneRate;
             channels = decoder ? decoder->channels() : 1;
             total = decoder ? decoder->frames() : toneFrames;
+            if (view.file && decoder && resumeSeconds) {
+                const auto resume = std::uint64_t{resumeSeconds} * rate;
+                if (resume < total && decoder->seek(resume)) {
+                    decoded = played = resume;
+                    view.elapsed = resumeSeconds;
+                } else if (!decoder->seek(0)) {
+                    finish(AudioState::Error, "Audio seek failed.", AudioEnd::InvalidFile);
+                    continue;
+                }
+            }
             if (const char* error = output.open(channels, rate)) {
                 finish(AudioState::Error, error);
             } else {
                 active = true;
+                currentVolume = volume_.load();
+                ndspSetMasterVol(currentVolume / 100.0f);
                 view.duration = static_cast<unsigned>(total / rate);
                 report(AudioState::Playing);
             }
@@ -292,7 +313,7 @@ void AudioEngine::run() {
                 : (position > step ? position - step : 0);
             if (target >= total) {
                 view.elapsed = view.duration;
-                finish(AudioState::Stopped, "Playback complete");
+                finish(AudioState::Stopped, "Playback complete", AudioEnd::Completed);
                 continue;
             }
             output.close();
@@ -305,12 +326,18 @@ void AudioEngine::run() {
                 continue;
             }
             ndspChnSetPaused(channel, paused);
+            currentVolume = volume_.load();
+            ndspSetMasterVol(currentVolume / 100.0f);
             played = decoded = target;
             view.elapsed = static_cast<unsigned>(played / rate);
             publish(view);
             endOfInput = false;
         }
 
+        if (active && currentVolume != volume_.load()) {
+            currentVolume = volume_.load();
+            ndspSetMasterVol(currentVolume / 100.0f);
+        }
         if (!active || paused || suspended_.load()) {
             LightEvent_Wait(&wake_);
             continue;
@@ -331,7 +358,7 @@ void AudioEngine::run() {
             if (!decoder) {
                 frames = fillTone(pcm, static_cast<unsigned>(decoded));
             } else if (!decoder->read(pcm, framesPerBuffer, frames)) {
-                finish(AudioState::Error, "Failed to decode audio.");
+                finish(AudioState::Error, "Failed to decode audio.", AudioEnd::InvalidFile);
                 break;
             }
             if (!frames) {
@@ -344,7 +371,7 @@ void AudioEngine::run() {
         }
         if (active && endOfInput && output.drained()) {
             view.elapsed = static_cast<unsigned>(std::min(decoded, total) / rate);
-            finish(AudioState::Stopped, "Playback complete");
+            finish(AudioState::Stopped, "Playback complete", AudioEnd::Completed);
         }
         LightEvent_WaitTimeout(&wake_, 5'000'000);
     }

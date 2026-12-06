@@ -2,7 +2,7 @@
 
 *Your music in your pocket.*
 
-Versión 0.0.1 para Nintendo 3DS. Poket Music organiza y reproduce archivos WAV PCM, MP3 y Ogg Vorbis desde la SD. **Now Playing** muestra el estado de la reproducción, los metadatos y la portada en la pantalla superior.
+Versión 0.0.1 para Nintendo 3DS. Poket Music organiza y reproduce archivos WAV PCM, MP3 y Ogg Vorbis desde la SD. Incluye cola, playlists locales e historial. **Now Playing** muestra el estado de la reproducción, los metadatos y la portada en la pantalla superior.
 
 ## Compilar
 
@@ -20,9 +20,9 @@ Usa la ruta de tu instalación si difiere de `/opt/devkitpro`. El resultado es `
 ## Probar en Nintendo 3DS
 
 1. Copia `poket-music.3dsx` a `/3ds/poket-music/poket-music.3dsx` en la tarjeta SD.
-2. Abre **Poket Music** desde Homebrew Launcher. Comprueba que **Now Playing** aparece arriba y que abajo puedes alternar entre **Player**, **Library** y **Settings**.
-3. Toca **Play** o pulsa **X** al arrancar para reproducir el tono de 440 Hz durante dos segundos. Comprueba el estado, la portada predeterminada y el avance de la barra.
-4. En **Settings**, toca el selector de tema y verifica que se actualizan ambas pantallas. El tema se aplica durante la sesión. Toca **Exit to Homebrew Launcher** para salir.
+2. Abre **Poket Music** desde Homebrew Launcher. Arriba aparece **Now Playing** y abajo puedes alternar entre **Player**, **Library**, **Queue**, **Lists** y **Settings**.
+3. Para reproducir el tono de 440 Hz, abre **Settings → Test sources** y selecciona **Test tone**.
+4. En **Settings**, cambia el tema y comprueba que se conserva al reiniciar. Toca **Exit to Homebrew Launcher** para salir.
 
 ### Probar NDSP y los decodificadores
 
@@ -40,8 +40,8 @@ Si NDSP no inicia, comprueba que la SD contiene `/3ds/dspfirm.cdc`. El ejemplo o
 | **Arriba / Abajo** | Cambia el foco |
 | **X** | Reproduce, pausa o reanuda |
 | **Izquierda / Derecha** | Salta cinco segundos en Player y cambia de pestaña en Library |
-| **L / R** | Salta cinco segundos en Player y cambia de página en Library |
-| **Y** | Abre Library o el teclado de búsqueda dentro de Library |
+| **L / R** | Pista anterior o siguiente en Player. Cambia de página en Library, Queue y Lists |
+| **Y** | Abre Library desde Player, muestra las acciones de la pista enfocada en Library y alterna el modo aleatorio en Queue |
 | **SELECT** | Alterna entre Player y Library |
 | **START** | Abre o cierra Settings |
 | **B** | Sube un nivel en carpetas o grupos y vuelve a Player desde Library |
@@ -54,11 +54,21 @@ La biblioteca lee ID3v2.2–2.4 e ID3v1 para MP3, comentarios Vorbis y RIFF INFO
 
 Para probar las portadas, usa una pista con una imagen JPEG o PNG incrustada, un archivo con el mismo nombre base que la pista o un `cover.jpg` o `cover.png` dentro de su carpeta. Las imágenes de hasta 2 MiB y 1024 × 1024 se recortan al centro y se reducen a 128 × 128. La portada de disco aparece cuando falta la imagen o falla la decodificación. [Especificación ID3v2.4](https://github.com/id3/ID3v2.4/blob/master/id3v2.40-frames.txt), [Portadas Vorbis](https://wiki.xiph.org/VorbisComment)
 
+### Cola, playlists e historial
+
+1. Selecciona una canción en **Library**. La vista actual se convierte en la cola y empieza en la canción seleccionada. Usa **Queue** para elegir otra posición, activar **Shuffle** o alternar **Repeat** entre apagado, canción y cola. Al terminar una pista, la aplicación avanza automáticamente.
+2. Usa **+** junto a una canción o **Y** con la canción enfocada para añadirla a la cola existente o a una playlist.
+3. En **Lists**, toca **New** para crear una playlist. Enfoca una lista con la cruceta y toca **Rename** para cambiar su nombre. Abre la lista y enfoca una pista antes de usar **Play**, **Remove**, **Move up** o **Move down**. **Remove** elimina la referencia de la playlist y conserva el archivo en la SD.
+4. En **Lists → History**, elige una pista reproducida recientemente para volver a abrirla. Los accesos de **Test sources** quedan fuera del historial.
+5. Ajusta el volumen en **Player**, reproduce una pista y sal desde **Settings**. Abre de nuevo Poket Music y pulsa **Resume** para continuar desde la última posición guardada. La aplicación guarda la posición en segundos y actualiza el punto de reanudación durante la reproducción, al pausar y al salir. La cola de la sesión se reconstruye al elegir una vista o playlist.
+
 ## Decisiones técnicas
 
 El Makefile usa `3ds_rules` de devkitARM. Citro2D dibuja las dos pantallas con la fuente del sistema. El escaneo y la decodificación de portadas se ejecutan en un trabajador de biblioteca, y Citro2D sube solo la portada de la pista activa a la GPU. [Ejemplo oficial de primitivas 2D](https://github.com/devkitPro/3ds-examples/tree/master/graphics/gpu/2d_shapes)
 
 La caché de metadatos se guarda en `/3ds/poket-music/cache/library-v1.bin` y la de portadas en `cache/covers/`, con 64 posiciones reutilizables. El escaneo reutiliza los metadatos si coinciden la ruta, el tamaño y la fecha de modificación o, en la SD de la 3DS, una huella de hasta tres fragmentos de 4 KiB. Una edición del mismo tamaño fuera de esos fragmentos puede requerir retirar la caché de metadatos para reconstruirla. El escaneo admite hasta 5000 pistas, 2000 carpetas y una profundidad de 24 niveles respecto a la raíz configurada. [Implementación de archivos de libctru](https://github.com/devkitPro/libctru/blob/master/libctru/source/archive_dev.c)
+
+Los archivos de datos se guardan en `/3ds/poket-music/`. `data/library.json` contiene el catálogo; `data/playlists.json` conserva listas y rutas; `data/history.json` conserva las últimas 100 reproducciones; `config/settings.json` guarda el volumen, el tema, las preferencias de reproducción y el punto de reanudación. La raíz musical sigue en el archivo de configuración creado en la fase anterior. La escritura usa un archivo temporal y conserva el anterior como respaldo durante el reemplazo. Se admiten hasta 64 playlists, 500 canciones por lista y 5000 referencias en total.
 
 ```sh
 arm-none-eabi-g++ -std=c++17 -Wall -Wextra -pedantic -Iinclude -fsyntax-only tests/navigation.cpp
@@ -90,14 +100,17 @@ c++ -std=c++17 -Iinclude -isystem third_party/minimp3 -isystem third_party/stb \
 Para comprobar la biblioteca con los mismos archivos de prueba:
 
 ```sh
-c++ -std=c++17 -Iinclude -isystem third_party/minimp3 -isystem third_party/stb \
+c++ -std=c++17 -Iinclude -isystem third_party/minimp3 -isystem third_party/stb -isystem third_party/picojson \
     tests/library.cpp source/library.cpp source/library_view.cpp source/metadata.cpp source/cover.cpp \
-    source/wav.cpp source/mp3.cpp source/vorbis.cpp build/stb_vorbis-host.o -o build/test-library
+    source/wav.cpp source/mp3.cpp source/vorbis.cpp source/playback.cpp source/player_storage.cpp \
+    build/stb_vorbis-host.o -o build/test-library
 ./build/test-library "$(mktemp -d build/library-test.XXXXXX)" build/test.mp3 build/test.ogg
 ```
 
+Las pruebas de cola y almacenamiento se compilan con los mismos archivos, sustituyendo `tests/library.cpp` por `tests/playback.cpp`. Pasa un directorio temporal vacío como único argumento.
+
 ## Roadmap
 
-La siguiente fase añade cola de reproducción, repetición, modo aleatorio, playlists, historial y persistencia. La investigación de reproducción con la tapa cerrada continúa después de disponer de una cola funcional.
+La siguiente fase aborda personalización y visualización de audio. La reproducción con la tapa cerrada requiere su propia validación en hardware.
 
 [Closed-Lid Playback](docs/closed-lid-playback.md)

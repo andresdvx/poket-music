@@ -5,6 +5,7 @@
 #include "poket/navigation.hpp"
 #include "poket/library_service.hpp"
 #include "poket/library_view.hpp"
+#include "poket/playback_controller.hpp"
 
 namespace poket::music {
 
@@ -15,7 +16,21 @@ struct PlayerView {
     unsigned settingsFocus = 0;
     bool lightTheme = false;
     bool invalidRoot = false;
+    unsigned itemFocus = 0;
+    unsigned trackMenuFocus = 0;
+    std::optional<unsigned> playlist;
+    bool history = false;
+    bool pickingPlaylist = false;
+    std::shared_ptr<const Track> trackOption;
+    const char* message = nullptr;
 };
+
+inline unsigned itemCount(const PlayerView& view, const PlaybackController& playback) {
+    if (view.screen == Screen::Queue) return playback.queue.size();
+    if (view.history) return playback.data.history.size();
+    if (view.playlist) return playback.data.playlists[*view.playlist].tracks.size();
+    return playback.data.playlists.size();
+}
 
 class PlayerUi {
 public:
@@ -26,7 +41,8 @@ public:
 
     bool ready() const { return top_ && bottom_ && text_; }
     void draw(const PlayerView& view, const PlaybackSnapshot& playback, const LibraryView& library,
-              const LibraryStatus& status, const CoverResult& cover);
+              const LibraryStatus& status, const CoverResult& cover, const PlaybackController& controller,
+              bool saveFailed);
 
 private:
     bool citro3d_ = false;

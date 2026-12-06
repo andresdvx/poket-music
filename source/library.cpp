@@ -211,12 +211,14 @@ MusicLibrary scanMusic(const std::string& root, const std::string& appRoot,
         return left == right ? a.path < b.path : left < right;
     });
     if (validCache && library.reused == library.tracks.size() && index.size() == library.tracks.size()) {
-        library.cacheSaved = true;
+        library.cacheSaved = hasLibraryCatalogue(library.root, appRoot) ||
+                            saveLibraryCatalogue(library, appRoot);
         return library;
     }
     makeDirectory(appRoot);
     makeDirectory(appRoot + "/cache");
-    library.cacheSaved = writeSafely(cache, [&](std::FILE* file) {
+    const bool catalogueSaved = saveLibraryCatalogue(library, appRoot);
+    library.cacheSaved = catalogueSaved && writeSafely(cache, [&](std::FILE* file) {
         auto version = cacheVersion;
         auto count = static_cast<std::uint32_t>(library.tracks.size());
         if (!value(file, version, true) || !value(file, count, true)) return false;
