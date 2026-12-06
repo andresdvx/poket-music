@@ -1,8 +1,6 @@
-#include <3ds.h>
-#include <cstdio>
+#include "poket/player_ui.hpp"
 
-#include "poket/audio_engine.hpp"
-#include "poket/navigation.hpp"
+#include <cstdio>
 
 namespace poket::music {
 namespace {
@@ -15,87 +13,136 @@ public:
     Graphics& operator=(const Graphics&) = delete;
 };
 
-void drawMenu(Screen screen, const AudioEngine& audio) {
-    consoleClear();
-    if (screen == Screen::AudioTest) {
-        const auto elapsed = audio.elapsed();
-        const auto duration = audio.duration();
-        std::printf("Audio test menu\n\n%s\n%u:%02u / %u:%02u\n\n"
-                    "[A] Test tone\n[Y] /Music/test.wav\n"
-                    "[Up] /Music/test.mp3\n[Down] /Music/test.ogg\n"
-                    "[Left/Right] Seek 5 seconds\n"
-                    "[X] Pause / resume\n[L] Stop\n[B] Back\n[START] Exit\n",
-                    audio.status(), elapsed / 60, elapsed % 60, duration / 60, duration % 60);
-    } else {
-        std::puts("Welcome to Poket Music!\n\n[A] Audio test menu\n[START] Exit");
+constexpr std::array<AudioCommand, 4> sources{
+    AudioCommand::Tone, AudioCommand::Wav, AudioCommand::Mp3, AudioCommand::Vorbis
+};
+
+Action inputAction(Screen screen) {
+    hidScanInput();
+    const auto keys = hidKeysDown();
+    if (keys & KEY_START) return Action::OpenSettings;
+    if (keys & KEY_B) return Action::Back;
+    if (keys & KEY_X) return Action::PlayPause;
+    if (keys & KEY_Y) return Action::Sources;
+    if (keys & KEY_SELECT) return Action::ToggleView;
+    if (keys & KEY_A) return Action::Confirm;
+    if (keys & KEY_DUP) return Action::Up;
+    if (keys & KEY_DDOWN) return Action::Down;
+    if (keys & (KEY_DLEFT | KEY_L)) return Action::SeekBack;
+    if (keys & (KEY_DRIGHT | KEY_R)) return Action::SeekForward;
+    if (keys & KEY_TOUCH) {
+        touchPosition touch{};
+        hidTouchRead(&touch);
+        return touchAction(screen, touch.px, touch.py);
     }
+    return Action::None;
+}
+
+bool applyAction(Action action, PlayerView& view, AudioEngine& audio) {
+    if (action == Action::Confirm) {
+        switch (view.screen) {
+            case Screen::Player:
+                action = view.playerFocus == 0 ? Action::PlayPause : Action::Stop;
+                break;
+            case Screen::Sources: action = sourceControls[view.sourceFocus].action; break;
+            case Screen::Settings: action = settingsControls[view.settingsFocus].action; break;
+        }
+    }
+
+    switch (action) {
+        case Action::Player:
+        case Action::Back:
+            view.screen = Screen::Player;
+            break;
+        case Action::Sources: view.screen = Screen::Sources; break;
+        case Action::Settings: view.screen = Screen::Settings; break;
+        case Action::OpenSettings:
+            view.screen = view.screen == Screen::Settings ? Screen::Player : Screen::Settings;
+            break;
+        case Action::ToggleView:
+            view.screen = view.screen == Screen::Player ? Screen::Sources : Screen::Player;
+            break;
+        case Action::Up:
+        case Action::Down: {
+            const bool forward = action == Action::Down;
+            switch (view.screen) {
+                case Screen::Player:
+                    view.playerFocus = moveFocus(view.playerFocus, 2, forward);
+                    break;
+                case Screen::Sources:
+                    view.sourceFocus = moveFocus(view.sourceFocus, sources.size(), forward);
+                    break;
+                case Screen::Settings:
+                    view.settingsFocus = moveFocus(view.settingsFocus, settingsControls.size(), forward);
+                    break;
+            }
+            break;
+        }
+        case Action::PlayPause: {
+            const auto playback = audio.snapshot();
+            if (playback.state == AudioState::Playing || playback.state == AudioState::Paused) {
+                audio.send(AudioCommand::TogglePause);
+            } else if (playback.state != AudioState::Loading) {
+                audio.send(playback.track == AudioCommand::None ? sources[view.sourceFocus] : playback.track);
+            }
+            break;
+        }
+        case Action::SeekBack: audio.send(AudioCommand::SeekBack); break;
+        case Action::SeekForward: audio.send(AudioCommand::SeekForward); break;
+        case Action::Stop: audio.send(AudioCommand::Stop); break;
+        case Action::Tone:
+        case Action::Wav:
+        case Action::Mp3:
+        case Action::Vorbis:
+            for (unsigned index = 0; index < sourceControls.size(); ++index) {
+                if (sourceControls[index].action == action) {
+                    view.sourceFocus = index;
+                    audio.send(sources[index]);
+                    view.screen = Screen::Player;
+                    view.playerFocus = 0;
+                    break;
+                }
+            }
+            break;
+        case Action::Theme: view.lightTheme = !view.lightTheme; break;
+        case Action::Exit: return false;
+        case Action::None:
+        case Action::Confirm: break;
+    }
+    return true;
+}
+
+bool runPlayer() {
+    PlayerUi ui;
+    if (!ui.ready()) {
+        return false;
+    }
+    AudioEngine audio;
+    PlayerView view;
+    while (aptMainLoop() && applyAction(inputAction(view.screen), view, audio)) {
+        ui.draw(view, audio.snapshot());
+    }
+    return true;
 }
 
 } // namespace
 
 int run() {
     const Graphics graphics;
-    PrintConsole top{};
-    PrintConsole bottom{};
+    if (runPlayer()) {
+        return 0;
+    }
 
-    consoleInit(GFX_TOP, &top);
-    std::puts("POKET MUSIC\n\nYour music in your pocket.\nVersion 0.0.1");
-    consoleInit(GFX_BOTTOM, &bottom);
-
-    AudioEngine audio;
-    auto screen = Screen::Home;
-    const char* displayedStatus = audio.status();
-    unsigned displayedElapsed = audio.elapsed();
-    unsigned displayedDuration = audio.duration();
-    drawMenu(screen, audio);
-
+    consoleInit(GFX_BOTTOM, nullptr);
+    std::puts("Poket Music\n\nGraphics could not start.\n\n[START] Exit");
     while (aptMainLoop()) {
         hidScanInput();
-        const auto keys = hidKeysDown();
-        const auto next = nextScreen(screen, keys & KEY_A, keys & KEY_B, keys & KEY_START);
-        if (next == Screen::Exit) {
+        if (hidKeysDown() & KEY_START) {
             break;
-        }
-        if (next != screen) {
-            if (screen == Screen::AudioTest) {
-                audio.send(AudioCommand::Stop);
-            }
-            screen = next;
-            displayedStatus = audio.status();
-            displayedElapsed = audio.elapsed();
-            displayedDuration = audio.duration();
-            drawMenu(screen, audio);
-        } else if (screen == Screen::AudioTest) {
-            if (keys & KEY_L) {
-                audio.send(AudioCommand::Stop);
-            } else if (keys & KEY_A) {
-                audio.send(AudioCommand::Tone);
-            } else if (keys & KEY_Y) {
-                audio.send(AudioCommand::Wav);
-            } else if (keys & KEY_DUP) {
-                audio.send(AudioCommand::Mp3);
-            } else if (keys & KEY_DDOWN) {
-                audio.send(AudioCommand::Vorbis);
-            } else if (keys & KEY_DLEFT) {
-                audio.send(AudioCommand::SeekBack);
-            } else if (keys & KEY_DRIGHT) {
-                audio.send(AudioCommand::SeekForward);
-            } else if (keys & KEY_X) {
-                audio.send(AudioCommand::TogglePause);
-            }
-            const auto* status = audio.status();
-            const auto elapsed = audio.elapsed();
-            const auto duration = audio.duration();
-            if (displayedStatus != status || displayedElapsed != elapsed || displayedDuration != duration) {
-                displayedStatus = status;
-                displayedElapsed = elapsed;
-                displayedDuration = duration;
-                drawMenu(screen, audio);
-            }
         }
         gspWaitForVBlank();
     }
-    return 0;
+    return 1;
 }
 
 } // namespace poket::music

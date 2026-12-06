@@ -18,9 +18,9 @@ CXXFLAGS := $(ARCH) -std=c++17 -O2 -g -Wall -Wextra -mword-relocations \
             -Iinclude -I$(CTRULIB)/include -isystem third_party/minimp3 -isystem third_party/stb
 LDFLAGS := -specs=3dsx.specs -g $(ARCH) -Wl,-Map,build/poket-music.map
 LD := $(CXX)
-OFILES := build/main.o build/audio_engine.o build/wav.o build/mp3.o build/vorbis.o build/stb_vorbis.o
+OFILES := build/main.o build/player_ui.o build/audio_engine.o build/wav.o build/mp3.o build/vorbis.o build/stb_vorbis.o
 LIBPATHS := -L$(CTRULIB)/lib
-LIBS := -lctru -lm
+LIBS := -lcitro2d -lcitro3d -lctru -lm
 _3DSXFLAGS := --smdh=poket-music.smdh
 
 .PHONY: all clean

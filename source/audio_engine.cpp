@@ -128,13 +128,27 @@ unsigned fillTone(s16* pcm, unsigned offset) {
 
 AudioEngine::AudioEngine() {
     LightEvent_Init(&wake_, RESET_ONESHOT);
+    LightLock_Init(&snapshotLock_);
     worker_ = threadCreate([](void* context) { static_cast<AudioEngine*>(context)->run(); },
                            this, 32 * 1024, 0x30, -2, false);
     if (worker_) {
         aptHook(&hook_, onAptEvent, this);
     } else {
-        status_ = "Error: audio worker could not start.";
+        publish({AudioState::Error, AudioCommand::None, "Audio worker could not start."});
     }
+}
+
+PlaybackSnapshot AudioEngine::snapshot() const {
+    LightLock_Lock(&snapshotLock_);
+    const auto value = snapshot_;
+    LightLock_Unlock(&snapshotLock_);
+    return value;
+}
+
+void AudioEngine::publish(const PlaybackSnapshot& snapshot) {
+    LightLock_Lock(&snapshotLock_);
+    snapshot_ = snapshot;
+    LightLock_Unlock(&snapshotLock_);
 }
 
 AudioEngine::~AudioEngine() {
@@ -180,13 +194,18 @@ void AudioEngine::run() {
     std::uint64_t total = 0;
     std::uint64_t decoded = 0;
     std::uint64_t played = 0;
-    const char* playing = nullptr;
+    PlaybackSnapshot view;
 
-    const auto finish = [&](const char* status) {
+    const auto report = [&](AudioState state, const char* detail = nullptr) {
+        view.state = state;
+        view.detail = detail;
+        publish(view);
+    };
+    const auto finish = [&](AudioState state, const char* detail = nullptr) {
         output.close();
         decoder.reset();
         active = false;
-        status_ = status;
+        report(state, detail);
     };
 
     for (;;) {
@@ -195,48 +214,43 @@ void AudioEngine::run() {
             return;
         }
         if (command == AudioCommand::Stop) {
-            finish("Stopped");
-            elapsed_ = duration_ = 0;
+            view.elapsed = view.duration = 0;
+            finish(AudioState::Stopped);
         } else if (command == AudioCommand::Tone || command == AudioCommand::Wav ||
                    command == AudioCommand::Mp3 || command == AudioCommand::Vorbis) {
-            finish("Loading...");
-            elapsed_ = duration_ = 0;
+            view = {AudioState::Loading, command};
+            finish(AudioState::Loading);
             decoded = played = 0;
             endOfInput = paused = false;
             const char* path = nullptr;
             if (command == AudioCommand::Wav) {
                 decoder.reset(new (std::nothrow) WavReader);
                 path = wavPath;
-                playing = "Playing test.wav";
             } else if (command == AudioCommand::Mp3) {
                 decoder = makeMp3Decoder();
                 path = mp3Path;
-                playing = "Playing test.mp3";
             } else if (command == AudioCommand::Vorbis) {
                 decoder = makeVorbisDecoder();
                 path = vorbisPath;
-                playing = "Playing test.ogg";
-            } else {
-                playing = "Playing tone";
             }
             if (path && (!decoder || !decoder->open(path))) {
-                finish("Error: missing or invalid audio file.");
+                finish(AudioState::Error, "Missing or invalid audio file.");
                 continue;
             }
             rate = decoder ? decoder->rate() : toneRate;
             channels = decoder ? decoder->channels() : 1;
             total = decoder ? decoder->frames() : toneFrames;
             if (const char* error = output.open(channels, rate)) {
-                finish(error);
+                finish(AudioState::Error, error);
             } else {
                 active = true;
-                duration_ = static_cast<unsigned>(total / rate);
-                status_ = playing;
+                view.duration = static_cast<unsigned>(total / rate);
+                report(AudioState::Playing);
             }
         } else if (command == AudioCommand::TogglePause && active) {
             paused = !paused;
             ndspChnSetPaused(channel, paused);
-            status_ = paused ? "Paused" : playing;
+            report(paused ? AudioState::Paused : AudioState::Playing);
         } else if (active && (command == AudioCommand::SeekBack ||
                               command == AudioCommand::SeekForward)) {
             played = output.position(played);
@@ -246,22 +260,23 @@ void AudioEngine::run() {
                 ? position + std::min(step, total - position)
                 : (position > step ? position - step : 0);
             if (target >= total) {
-                elapsed_ = duration_.load();
-                finish("Stopped: playback complete");
+                view.elapsed = view.duration;
+                finish(AudioState::Stopped, "Playback complete");
                 continue;
             }
             output.close();
             if (decoder && !decoder->seek(target)) {
-                finish("Error: audio seek failed.");
+                finish(AudioState::Error, "Audio seek failed.");
                 continue;
             }
             if (const char* error = output.open(channels, rate)) {
-                finish(error);
+                finish(AudioState::Error, error);
                 continue;
             }
             ndspChnSetPaused(channel, paused);
             played = decoded = target;
-            elapsed_ = static_cast<unsigned>(played / rate);
+            view.elapsed = static_cast<unsigned>(played / rate);
+            publish(view);
             endOfInput = false;
         }
 
@@ -271,7 +286,11 @@ void AudioEngine::run() {
         }
 
         played = output.position(played);
-        elapsed_ = static_cast<unsigned>(std::min(played, total) / rate);
+        const auto elapsed = static_cast<unsigned>(std::min(played, total) / rate);
+        if (view.elapsed != elapsed) {
+            view.elapsed = elapsed;
+            publish(view);
+        }
         while (!endOfInput) {
             auto* pcm = output.writable();
             if (!pcm) {
@@ -281,20 +300,20 @@ void AudioEngine::run() {
             if (!decoder) {
                 frames = fillTone(pcm, static_cast<unsigned>(decoded));
             } else if (!decoder->read(pcm, framesPerBuffer, frames)) {
-                finish("Error: failed to decode audio.");
+                finish(AudioState::Error, "Failed to decode audio.");
                 break;
             }
             if (!frames) {
                 endOfInput = true;
             } else if (!output.submit(frames, decoded)) {
-                finish("Error: unable to flush PCM buffer.");
+                finish(AudioState::Error, "Unable to flush PCM buffer.");
                 break;
             }
             decoded += frames;
         }
         if (active && endOfInput && output.drained()) {
-            elapsed_ = static_cast<unsigned>(std::min(decoded, total) / rate);
-            finish("Stopped: playback complete");
+            view.elapsed = static_cast<unsigned>(std::min(decoded, total) / rate);
+            finish(AudioState::Stopped, "Playback complete");
         }
         LightEvent_WaitTimeout(&wake_, 5'000'000);
     }

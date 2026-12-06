@@ -6,6 +6,15 @@
 namespace poket::music {
 
 enum class AudioCommand { None, Tone, Wav, Mp3, Vorbis, TogglePause, SeekBack, SeekForward, Stop, Exit };
+enum class AudioState { Idle, Loading, Playing, Paused, Stopped, Error };
+
+struct PlaybackSnapshot {
+    AudioState state = AudioState::Idle;
+    AudioCommand track = AudioCommand::None;
+    const char* detail = nullptr;
+    unsigned elapsed = 0;
+    unsigned duration = 0;
+};
 
 class AudioEngine {
 public:
@@ -15,12 +24,11 @@ public:
     AudioEngine& operator=(const AudioEngine&) = delete;
 
     void send(AudioCommand command);
-    const char* status() const { return status_.load(); }
-    unsigned elapsed() const { return elapsed_.load(); }
-    unsigned duration() const { return duration_.load(); }
+    PlaybackSnapshot snapshot() const;
 
 private:
     void run();
+    void publish(const PlaybackSnapshot& snapshot);
     static void onAptEvent(APT_HookType event, void* context);
 
     LightEvent wake_{};
@@ -28,9 +36,8 @@ private:
     Thread worker_ = nullptr;
     std::atomic<AudioCommand> command_{AudioCommand::None};
     std::atomic<bool> suspended_{false};
-    std::atomic<const char*> status_{"Idle"};
-    std::atomic<unsigned> elapsed_{0};
-    std::atomic<unsigned> duration_{0};
+    mutable LightLock snapshotLock_{};
+    PlaybackSnapshot snapshot_{};
 };
 
 } // namespace poket::music
