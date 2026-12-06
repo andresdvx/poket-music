@@ -50,6 +50,24 @@ public:
     unsigned rate() const override { return rate_; }
     std::uint64_t frames() const override { return frames_; }
 
+    std::string_view comment(std::string_view key) const override {
+        if (!decoder_) return {};
+        const auto tags = stb_vorbis_get_comment(decoder_);
+        for (int i = 0; i < tags.comment_list_length; ++i) {
+            const std::string_view entry(tags.comment_list[i]);
+            const auto colon = entry.find('=');
+            if (colon != key.size()) continue;
+            bool matches = true;
+            for (std::size_t j = 0; j < colon; ++j) {
+                auto ch = entry[j];
+                if (ch >= 'a' && ch <= 'z') ch -= 'a' - 'A';
+                matches &= ch == key[j];
+            }
+            if (matches) return entry.substr(colon + 1);
+        }
+        return {};
+    }
+
     bool read(std::int16_t* pcm, std::size_t capacity, std::size_t& count) override {
         count = 0;
         if (!decoder_ || capacity > static_cast<unsigned>(INT_MAX) / channels_) {

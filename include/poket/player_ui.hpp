@@ -3,6 +3,8 @@
 #include <citro2d.h>
 #include "poket/audio_engine.hpp"
 #include "poket/navigation.hpp"
+#include "poket/library_service.hpp"
+#include "poket/library_view.hpp"
 
 namespace poket::music {
 
@@ -12,6 +14,7 @@ struct PlayerView {
     unsigned sourceFocus = 0;
     unsigned settingsFocus = 0;
     bool lightTheme = false;
+    bool invalidRoot = false;
 };
 
 class PlayerUi {
@@ -22,7 +25,8 @@ public:
     PlayerUi& operator=(const PlayerUi&) = delete;
 
     bool ready() const { return top_ && bottom_ && text_; }
-    void draw(const PlayerView& view, const PlaybackSnapshot& playback);
+    void draw(const PlayerView& view, const PlaybackSnapshot& playback, const LibraryView& library,
+              const LibraryStatus& status, const CoverResult& cover);
 
 private:
     bool citro3d_ = false;
@@ -30,6 +34,9 @@ private:
     C3D_RenderTarget* top_ = nullptr;
     C3D_RenderTarget* bottom_ = nullptr;
     C2D_TextBuf text_ = nullptr;
+    C3D_Tex coverTexture_{};
+    bool coverReady_ = false;
+    std::shared_ptr<const CoverPixels> uploaded_;
 };
 
 } // namespace poket::music

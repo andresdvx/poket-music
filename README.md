@@ -2,7 +2,7 @@
 
 *Your music in your pocket.*
 
-Versión 0.0.1 para Nintendo 3DS. La pantalla superior muestra **Now Playing**. La inferior ofrece controles táctiles y selección de fuentes para reproducir un tono y archivos WAV PCM, MP3 y Ogg Vorbis desde la SD.
+Versión 0.0.1 para Nintendo 3DS. Poket Music organiza y reproduce archivos WAV PCM, MP3 y Ogg Vorbis desde la SD. **Now Playing** muestra el estado de la reproducción, los metadatos y la portada en la pantalla superior.
 
 ## Compilar
 
@@ -20,7 +20,7 @@ Usa la ruta de tu instalación si difiere de `/opt/devkitpro`. El resultado es `
 ## Probar en Nintendo 3DS
 
 1. Copia `poket-music.3dsx` a `/3ds/poket-music/poket-music.3dsx` en la tarjeta SD.
-2. Abre **Poket Music** desde Homebrew Launcher. Comprueba que **Now Playing** aparece arriba y que abajo puedes alternar entre **Player**, **Sources** y **Settings**.
+2. Abre **Poket Music** desde Homebrew Launcher. Comprueba que **Now Playing** aparece arriba y que abajo puedes alternar entre **Player**, **Library** y **Settings**.
 3. Toca **Play** o pulsa **X** al arrancar para reproducir el tono de 440 Hz durante dos segundos. Comprueba el estado, la portada predeterminada y el avance de la barra.
 4. En **Settings**, toca el selector de tema y verifica que se actualizan ambas pantallas. El tema se aplica durante la sesión. Toca **Exit to Homebrew Launcher** para salir.
 
@@ -29,25 +29,36 @@ Usa la ruta de tu instalación si difiere de `/opt/devkitpro`. El resultado es `
 Si NDSP no inicia, comprueba que la SD contiene `/3ds/dspfirm.cdc`. El ejemplo oficial de devkitPro indica cómo extraerlo mediante el menú Rosalina de Luma3DS. [Requisitos de los ejemplos de audio](https://github.com/devkitPro/3ds-examples/tree/master/audio)
 
 1. Copia `test.wav`, `test.mp3` y `test.ogg` a `/Music/` en la SD. Usa audio mono o estéreo entre 8 y 48 kHz. Para WAV, usa RIFF/WAVE con PCM entero de 8, 16, 24 o 32 bits.
-2. Toca **Sources** o pulsa **Y**, elige el archivo y comprueba que regresas a **Player** mientras empieza la reproducción. Pulsa **X** para pausar y otra vez para reanudar.
+2. Toca **Library** o pulsa **Y**, elige el archivo y comprueba que regresas a **Player** mientras empieza la reproducción. Pulsa **X** para pausar y otra vez para reanudar. **Settings → Test sources** conserva los accesos directos a los tres archivos y al tono.
 3. En una pista de más de 10 segundos, prueba **−5 sec** y **+5 sec** durante la reproducción y en pausa. Comprueba que el contador cambia y que **X** reanuda desde el punto elegido.
 4. Toca **Stop**. Reinicia el archivo y deja que termine. Comprueba que se oye el último bloque y que el estado cambia al terminar. Sal de la aplicación durante una pista para comprobar que se detiene el audio.
-5. Renombra temporalmente un archivo o coloca un archivo de formato incorrecto en su ruta de prueba. Comprueba que se muestra un error y que puedes volver a reproducir al restaurar el archivo.
+5. Renombra temporalmente un archivo o coloca un archivo de formato incorrecto en una ruta de prueba. Usa **Settings → Refresh library** para reflejar los cambios en la biblioteca.
 
 | Control físico | Acción |
 | --- | --- |
 | **A** | Activa el elemento enfocado |
 | **Arriba / Abajo** | Cambia el foco |
 | **X** | Reproduce, pausa o reanuda |
-| **Izquierda / Derecha** o **L / R** | Retrocede o avanza cinco segundos |
-| **Y** | Abre Sources |
-| **SELECT** | Alterna entre Player y Sources |
+| **Izquierda / Derecha** | Salta cinco segundos en Player y cambia de pestaña en Library |
+| **L / R** | Salta cinco segundos en Player y cambia de página en Library |
+| **Y** | Abre Library o el teclado de búsqueda dentro de Library |
+| **SELECT** | Alterna entre Player y Library |
 | **START** | Abre o cierra Settings |
-| **B** | Regresa a Player |
+| **B** | Sube un nivel en carpetas o grupos y vuelve a Player desde Library |
+
+### Biblioteca y portadas
+
+El escaneo inicial recorre `sdmc:/Music` y sus subcarpetas. Usa **Settings → Music folder** para guardar otra ruta de la SD, como `sdmc:/Audio`. En **Library** puedes navegar por **Songs**, **Artists**, **Albums** o **Folders**. **Search** busca en título, artista, álbum y nombre de archivo. Los álbumes agrupados ordenan sus canciones por número de pista cuando está disponible.
+
+La biblioteca lee ID3v2.2–2.4 e ID3v1 para MP3, comentarios Vorbis y RIFF INFO de WAV. El título usa el nombre del archivo cuando falta la etiqueta. La búsqueda distingue los acentos y omite diferencias de mayúsculas en ASCII y Latin-1.
+
+Para probar las portadas, usa una pista con una imagen JPEG o PNG incrustada, un archivo con el mismo nombre base que la pista o un `cover.jpg` o `cover.png` dentro de su carpeta. Las imágenes de hasta 2 MiB y 1024 × 1024 se recortan al centro y se reducen a 128 × 128. La portada de disco aparece cuando falta la imagen o falla la decodificación. [Especificación ID3v2.4](https://github.com/id3/ID3v2.4/blob/master/id3v2.40-frames.txt), [Portadas Vorbis](https://wiki.xiph.org/VorbisComment)
 
 ## Decisiones técnicas
 
-El Makefile utiliza las reglas `3ds_rules` de devkitARM y empaqueta los metadatos de Homebrew dentro del archivo 3DSX. Citro2D dibuja las dos pantallas con la fuente del sistema y una portada de disco construida con primitivas. El diseño comparte las coordenadas de cada control con la detección táctil. La interfaz lee el estado, la pista y el tiempo a través de una instantánea del motor de audio. Hasta integrar la biblioteca, **Sources** ofrece los archivos de prueba y la pantalla superior muestra los nombres de archivo con artista y álbum sin identificar. [Ejemplo oficial de primitivas 2D](https://github.com/devkitPro/3ds-examples/tree/master/graphics/gpu/2d_shapes)
+El Makefile usa `3ds_rules` de devkitARM. Citro2D dibuja las dos pantallas con la fuente del sistema. El escaneo y la decodificación de portadas se ejecutan en un trabajador de biblioteca, y Citro2D sube solo la portada de la pista activa a la GPU. [Ejemplo oficial de primitivas 2D](https://github.com/devkitPro/3ds-examples/tree/master/graphics/gpu/2d_shapes)
+
+La caché de metadatos se guarda en `/3ds/poket-music/cache/library-v1.bin` y la de portadas en `cache/covers/`, con 64 posiciones reutilizables. El escaneo reutiliza los metadatos si coinciden la ruta, el tamaño y la fecha de modificación o, en la SD de la 3DS, una huella de hasta tres fragmentos de 4 KiB. Una edición del mismo tamaño fuera de esos fragmentos puede requerir retirar la caché de metadatos para reconstruirla. El escaneo admite hasta 5000 pistas, 2000 carpetas y una profundidad de 24 niveles respecto a la raíz configurada. [Implementación de archivos de libctru](https://github.com/devkitPro/libctru/blob/master/libctru/source/archive_dev.c)
 
 ```sh
 arm-none-eabi-g++ -std=c++17 -Wall -Wextra -pedantic -Iinclude -fsyntax-only tests/navigation.cpp
@@ -76,8 +87,17 @@ c++ -std=c++17 -Iinclude -isystem third_party/minimp3 -isystem third_party/stb \
 ./build/test-compressed build/test.mp3 build/test.ogg
 ```
 
+Para comprobar la biblioteca con los mismos archivos de prueba:
+
+```sh
+c++ -std=c++17 -Iinclude -isystem third_party/minimp3 -isystem third_party/stb \
+    tests/library.cpp source/library.cpp source/library_view.cpp source/metadata.cpp source/cover.cpp \
+    source/wav.cpp source/mp3.cpp source/vorbis.cpp build/stb_vorbis-host.o -o build/test-library
+./build/test-library "$(mktemp -d build/library-test.XXXXXX)" build/test.mp3 build/test.ogg
+```
+
 ## Roadmap
 
-La siguiente fase añade el explorador, el escaneo de la biblioteca, metadatos, portadas y búsqueda. La investigación de gestión energética y reproducción con la tapa cerrada continúa después de disponer de un motor de audio y una cola funcionales.
+La siguiente fase añade cola de reproducción, repetición, modo aleatorio, playlists, historial y persistencia. La investigación de reproducción con la tapa cerrada continúa después de disponer de una cola funcional.
 
 [Closed-Lid Playback](docs/closed-lid-playback.md)

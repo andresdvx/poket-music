@@ -129,12 +129,16 @@ unsigned fillTone(s16* pcm, unsigned offset) {
 AudioEngine::AudioEngine() {
     LightEvent_Init(&wake_, RESET_ONESHOT);
     LightLock_Init(&snapshotLock_);
+    LightLock_Init(&commandLock_);
     worker_ = threadCreate([](void* context) { static_cast<AudioEngine*>(context)->run(); },
                            this, 32 * 1024, 0x30, -2, false);
     if (worker_) {
         aptHook(&hook_, onAptEvent, this);
     } else {
-        publish({AudioState::Error, AudioCommand::None, "Audio worker could not start."});
+        PlaybackSnapshot error;
+        error.state = AudioState::Error;
+        error.detail = "Audio worker could not start.";
+        publish(error);
     }
 }
 
@@ -162,13 +166,25 @@ AudioEngine::~AudioEngine() {
 
 void AudioEngine::send(AudioCommand command) {
     if (worker_) {
+        LightLock_Lock(&commandLock_);
         if (command == AudioCommand::TogglePause || command == AudioCommand::SeekBack ||
             command == AudioCommand::SeekForward) {
-            auto pending = AudioCommand::None;
-            command_.compare_exchange_strong(pending, command);
+            if (command_ == AudioCommand::None) command_ = command;
         } else {
             command_ = command;
+            pendingTrack_.reset();
         }
+        LightLock_Unlock(&commandLock_);
+        LightEvent_Signal(&wake_);
+    }
+}
+
+void AudioEngine::play(std::shared_ptr<const Track> track) {
+    if (worker_ && track) {
+        LightLock_Lock(&commandLock_);
+        command_ = AudioCommand::File;
+        pendingTrack_ = std::move(track);
+        LightLock_Unlock(&commandLock_);
         LightEvent_Signal(&wake_);
     }
 }
@@ -209,7 +225,11 @@ void AudioEngine::run() {
     };
 
     for (;;) {
-        const auto command = command_.exchange(AudioCommand::None);
+        LightLock_Lock(&commandLock_);
+        const auto command = command_;
+        command_ = AudioCommand::None;
+        auto requested = std::move(pendingTrack_);
+        LightLock_Unlock(&commandLock_);
         if (command == AudioCommand::Exit) {
             return;
         }
@@ -217,13 +237,24 @@ void AudioEngine::run() {
             view.elapsed = view.duration = 0;
             finish(AudioState::Stopped);
         } else if (command == AudioCommand::Tone || command == AudioCommand::Wav ||
-                   command == AudioCommand::Mp3 || command == AudioCommand::Vorbis) {
-            view = {AudioState::Loading, command};
+                   command == AudioCommand::Mp3 || command == AudioCommand::Vorbis ||
+                   (command == AudioCommand::File && requested)) {
+            view = {};
+            view.track = command;
+            view.file = std::move(requested);
             finish(AudioState::Loading);
             decoded = played = 0;
             endOfInput = paused = false;
             const char* path = nullptr;
-            if (command == AudioCommand::Wav) {
+            if (view.file) {
+                path = view.file->path.c_str();
+                switch (trackFormat(path)) {
+                    case TrackFormat::Wav: decoder.reset(new (std::nothrow) WavReader); break;
+                    case TrackFormat::Mp3: decoder = makeMp3Decoder(); break;
+                    case TrackFormat::Vorbis: decoder = makeVorbisDecoder(); break;
+                    case TrackFormat::Unsupported: break;
+                }
+            } else if (command == AudioCommand::Wav) {
                 decoder.reset(new (std::nothrow) WavReader);
                 path = wavPath;
             } else if (command == AudioCommand::Mp3) {

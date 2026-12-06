@@ -2,10 +2,12 @@
 
 #include <3ds.h>
 #include <atomic>
+#include <memory>
+#include "poket/library.hpp"
 
 namespace poket::music {
 
-enum class AudioCommand { None, Tone, Wav, Mp3, Vorbis, TogglePause, SeekBack, SeekForward, Stop, Exit };
+enum class AudioCommand { None, Tone, Wav, Mp3, Vorbis, File, TogglePause, SeekBack, SeekForward, Stop, Exit };
 enum class AudioState { Idle, Loading, Playing, Paused, Stopped, Error };
 
 struct PlaybackSnapshot {
@@ -14,6 +16,7 @@ struct PlaybackSnapshot {
     const char* detail = nullptr;
     unsigned elapsed = 0;
     unsigned duration = 0;
+    std::shared_ptr<const Track> file;
 };
 
 class AudioEngine {
@@ -24,6 +27,7 @@ public:
     AudioEngine& operator=(const AudioEngine&) = delete;
 
     void send(AudioCommand command);
+    void play(std::shared_ptr<const Track> track);
     PlaybackSnapshot snapshot() const;
 
 private:
@@ -34,7 +38,9 @@ private:
     LightEvent wake_{};
     aptHookCookie hook_{};
     Thread worker_ = nullptr;
-    std::atomic<AudioCommand> command_{AudioCommand::None};
+    LightLock commandLock_{};
+    AudioCommand command_ = AudioCommand::None;
+    std::shared_ptr<const Track> pendingTrack_;
     std::atomic<bool> suspended_{false};
     mutable LightLock snapshotLock_{};
     PlaybackSnapshot snapshot_{};

@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <string_view>
 
 namespace poket::music {
 
@@ -16,6 +17,7 @@ public:
     // Capacity and returned count are PCM frames. Zero frames indicates EOF.
     virtual bool read(std::int16_t* pcm, std::size_t capacity, std::size_t& count) = 0;
     virtual bool seek(std::uint64_t frame) = 0;
+    virtual std::string_view comment(std::string_view) const { return {}; }
 };
 
 std::unique_ptr<AudioDecoder> makeMp3Decoder();
