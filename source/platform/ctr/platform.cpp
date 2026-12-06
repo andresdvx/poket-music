@@ -4,6 +4,14 @@
 
 namespace poket::music {
 
+HomeButtonBlock::HomeButtonBlock() : wasAllowed_(aptIsHomeAllowed()) {
+    aptSetHomeAllowed(false);
+}
+
+HomeButtonBlock::~HomeButtonBlock() {
+    aptSetHomeAllowed(wasAllowed_);
+}
+
 Graphics::Graphics() { gfxInitDefault(); }
 Graphics::~Graphics() { gfxExit(); }
 

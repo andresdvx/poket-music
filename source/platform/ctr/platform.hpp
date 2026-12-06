@@ -4,6 +4,17 @@
 
 namespace poket::music {
 
+class HomeButtonBlock {
+public:
+    HomeButtonBlock();
+    ~HomeButtonBlock();
+    HomeButtonBlock(const HomeButtonBlock&) = delete;
+    HomeButtonBlock& operator=(const HomeButtonBlock&) = delete;
+
+private:
+    bool wasAllowed_;
+};
+
 class Graphics {
 public:
     Graphics();

@@ -102,9 +102,12 @@ PlayerData loadPlayerData(const std::string& appRoot) {
         data.settings.volume = number(settings, "volume", 100, 100);
         data.settings.lightTheme = flag(settings, "lightTheme");
         data.settings.shuffle = flag(settings, "shuffle");
+        const auto& lid = settings.get("playWithLidClosed");
+        if (lid.is<bool>()) data.settings.playWithLidClosed = lid.get<bool>();
         data.settings.repeat = static_cast<RepeatMode>(number(settings, "repeat", 0, 2));
         data.settings.accent = static_cast<AccentColor>(
-            number(settings, "accent", 0, static_cast<unsigned>(AccentColor::Ice)));
+            number(settings, "accent", static_cast<unsigned>(data.settings.accent),
+                   static_cast<unsigned>(AccentColor::Peach)));
         data.settings.display = static_cast<PlayerDisplay>(
             number(settings, "display", 0, static_cast<unsigned>(PlayerDisplay::Compact)));
         auto path = str(settings, "lastPath", 1000);
@@ -161,7 +164,8 @@ bool savePlayerData(const std::string& appRoot, const PlayerData& data, unsigned
             {"volume", Json(double(cfg.volume))}, {"lightTheme", Json(cfg.lightTheme)},
             {"shuffle", Json(cfg.shuffle)}, {"repeat", Json(double(cfg.repeat))},
             {"lastPath", Json(cfg.lastPath)}, {"lastPosition", Json(double(cfg.lastPosition))},
-            {"accent", Json(double(cfg.accent))}, {"display", Json(double(cfg.display))}
+            {"accent", Json(double(cfg.accent))}, {"display", Json(double(cfg.display))},
+            {"playWithLidClosed", Json(cfg.playWithLidClosed)}
         });
     }
     if (parts & static_cast<unsigned>(SavePart::Playlists)) {

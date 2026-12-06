@@ -55,7 +55,7 @@ bool readIndex(const std::string& path, Index& index) {
 }
 
 void walk(MusicLibrary& library, Index& index, const std::string& folder, unsigned depth,
-          const std::function<bool()>& cancelled) {
+          const std::function<bool()>& cancelled, const std::function<void()>& report) {
     if (cancelled && cancelled()) return;
     if (depth > 24 || library.folders.size() == maxFolders) {
         library.limited = true;
@@ -65,6 +65,7 @@ void walk(MusicLibrary& library, Index& index, const std::string& folder, unsign
     if (!dir) return;
     if (depth == 0) library.available = true;
     library.folders.push_back(folder);
+    report();
     while (const auto* entry = readdir(dir)) {
         if (cancelled && cancelled()) break;
         if (entry->d_name[0] == '.') continue;
@@ -76,7 +77,7 @@ void walk(MusicLibrary& library, Index& index, const std::string& folder, unsign
         const auto format = trackFormat(path);
 #ifdef _DIRENT_HAVE_D_TYPE
         if (entry->d_type == DT_DIR) {
-            walk(library, index, path, depth + 1, cancelled);
+            walk(library, index, path, depth + 1, cancelled, report);
             continue;
         }
         if (entry->d_type != DT_UNKNOWN &&
@@ -89,7 +90,7 @@ void walk(MusicLibrary& library, Index& index, const std::string& folder, unsign
         if (lstat(path.c_str(), &info)) continue;
 #endif
         if (S_ISDIR(info.st_mode)) {
-            walk(library, index, path, depth + 1, cancelled);
+            walk(library, index, path, depth + 1, cancelled, report);
         } else if (S_ISREG(info.st_mode) && format != TrackFormat::Unsupported) {
             if (library.tracks.size() == maxTracks) {
                 library.limited = true;
@@ -111,6 +112,7 @@ void walk(MusicLibrary& library, Index& index, const std::string& folder, unsign
                 readTrackMetadata(track);
                 library.tracks.push_back(std::move(track));
             }
+            report();
         }
     }
     closedir(dir);
@@ -202,7 +204,8 @@ bool saveMusicRoot(const std::string& appRoot, const std::string& root) {
 }
 
 MusicLibrary scanMusic(const std::string& root, const std::string& appRoot,
-                       const std::function<bool()>& cancelled) {
+                       const std::function<bool()>& cancelled,
+                       const std::function<void(ScanProgress)>& progress) {
     MusicLibrary library;
     library.root = root;
     while (library.root.size() > 1 && library.root.back() == '/' &&
@@ -216,8 +219,13 @@ MusicLibrary scanMusic(const std::string& root, const std::string& appRoot,
         validCache = readIndex(cache + ".bak", index);
         if (!validCache) index.clear();
     }
-    walk(library, index, library.root, 0, cancelled);
+    const auto report = [&](bool saving) {
+        if (progress) progress({static_cast<unsigned>(library.tracks.size()),
+                                static_cast<unsigned>(library.folders.size()), saving});
+    };
+    walk(library, index, library.root, 0, cancelled, [&] { report(false); });
     if (!library.available || (cancelled && cancelled())) return library;
+    report(true);
     std::sort(library.folders.begin(), library.folders.end());
     std::sort(library.tracks.begin(), library.tracks.end(), [](const Track& a, const Track& b) {
         const auto order = compareTitles(a.title, b.title);

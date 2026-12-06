@@ -37,6 +37,12 @@ struct MusicLibrary {
     bool cacheSaved = false;
 };
 
+struct ScanProgress {
+    unsigned tracks = 0;
+    unsigned folders = 0;
+    bool saving = false;
+};
+
 inline constexpr char defaultMusicRoot[] = "sdmc:/Music";
 inline constexpr char appDataRoot[] = "sdmc:/3ds/poket-music";
 inline constexpr unsigned coverSide = 128;
@@ -46,7 +52,8 @@ bool validMusicRoot(std::string_view path);
 std::string loadMusicRoot(const std::string& appRoot);
 bool saveMusicRoot(const std::string& appRoot, const std::string& root);
 MusicLibrary scanMusic(const std::string& root, const std::string& appRoot,
-                       const std::function<bool()>& cancelled = {});
+                       const std::function<bool()>& cancelled = {},
+                       const std::function<void(ScanProgress)>& progress = {});
 void readTrackMetadata(Track& track);
 bool loadCover(const Track& track, const std::string& appRoot, CoverPixels& pixels);
 bool saveLibraryCatalogue(const MusicLibrary& library, const std::string& appRoot);

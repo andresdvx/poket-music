@@ -16,6 +16,7 @@ struct LibraryStatus {
     std::shared_ptr<const MusicLibrary> library;
     bool scanning = true;
     bool rootSaved = true;
+    ScanProgress progress;
 };
 
 class LibraryService {

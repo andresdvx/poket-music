@@ -7,8 +7,9 @@ const char* accentLabel(AccentColor color) {
         case AccentColor::Mint: return "Accent: Mint";
         case AccentColor::Amber: return "Accent: Amber";
         case AccentColor::Ice: return "Accent: Ice";
+        case AccentColor::Peach: return "Accent: Peach";
     }
-    return "Accent: Mint";
+    return "Accent: Peach";
 }
 
 const char* displayLabel(PlayerDisplay display) {

@@ -1,6 +1,7 @@
 #include "application.hpp"
 #include "core/input/input.hpp"
 #include "platform/ctr/platform.hpp"
+#include "platform/ctr/power_manager.hpp"
 #include "poket/player_ui.hpp"
 
 #include <algorithm>
@@ -35,7 +36,7 @@ void activateLibrary(LibraryView& library, PlayerView& view, PlaybackController&
 void openTrackMenu(LibraryView& library, PlayerView& view) {
     const auto* track = library.focusedTrack();
     view.trackOption = track ? std::make_shared<Track>(*track) : nullptr;
-    view.trackMenuFocus = track ? 0 : 3;
+    view.trackMenuFocus = track ? 0 : trackControls.size() - 1;
     view.screen = Screen::TrackMenu;
 }
 
@@ -83,7 +84,8 @@ void moveItem(PlayerView& view, const PlaybackController& controller, bool forwa
 }
 
 bool applyAction(Action action, PlayerView& view, AudioEngine& audio, LibraryView& library,
-                 LibraryService& service, const LibraryStatus& status, PlaybackController& controller) {
+                 LibraryService& service, const LibraryStatus& status, PlaybackController& controller,
+                 PowerManager& power) {
     if (action != Action::None) view.message = nullptr;
     if (action == Action::Confirm) {
         switch (view.screen) {
@@ -169,7 +171,7 @@ bool applyAction(Action action, PlayerView& view, AudioEngine& audio, LibraryVie
                 audio.send(AudioCommand::TogglePause);
             } else if (playback.state != AudioState::Loading) {
                 if (playback.file || playback.track == AudioCommand::None) {
-                    if (!controller.resume()) controller.testSource(sources[view.sourceFocus]);
+                    if (!controller.resume()) view.screen = Screen::Library;
                 } else {
                     controller.testSource(playback.track);
                 }
@@ -217,6 +219,7 @@ bool applyAction(Action action, PlayerView& view, AudioEngine& audio, LibraryVie
             break;
         case Action::MusicFolder: {
             std::string root = status.library ? status.library->root : defaultMusicRoot;
+            power.release();
             if (keyboard(root, "Music folder (sdmc:/...)")) {
                 view.invalidRoot = !validMusicRoot(root);
                 if (!view.invalidRoot) {
@@ -237,6 +240,7 @@ bool applyAction(Action action, PlayerView& view, AudioEngine& audio, LibraryVie
         case Action::Search: {
             view.screen = Screen::Library;
             auto query = library.query();
+            power.release();
             if (keyboard(query, "Title, artist, album or filename")) library.search(std::move(query));
             break;
         }
@@ -244,6 +248,11 @@ bool applyAction(Action action, PlayerView& view, AudioEngine& audio, LibraryVie
         case Action::NextPage:
             if (view.screen == Screen::Library) library.page(action == Action::NextPage);
             else moveItem(view, controller, action == Action::NextPage, LibraryView::pageSize);
+            break;
+        case Action::LidPlayback:
+            controller.data.settings.playWithLidClosed = !controller.data.settings.playWithLidClosed;
+            if (!controller.data.settings.playWithLidClosed) power.release();
+            controller.save(SavePart::Settings);
             break;
         case Action::PreviousTab:
         case Action::NextTab:
@@ -263,7 +272,7 @@ bool applyAction(Action action, PlayerView& view, AudioEngine& audio, LibraryVie
                                  static_cast<unsigned>(action) - static_cast<unsigned>(Action::Row0);
                 if (row < itemCount(view, controller)) {
                     view.itemFocus = row;
-                    if (!view.playlist || view.screen == Screen::Queue) activateItem(view, controller);
+                    if (view.screen != Screen::Queue && !view.playlist) activateItem(view, controller);
                 }
             }
             break;
@@ -279,11 +288,18 @@ bool applyAction(Action action, PlayerView& view, AudioEngine& audio, LibraryVie
         case Action::PlayTrack:
             if (view.trackOption) playLibraryTrack(*view.trackOption, library, view, controller);
             break;
+        case Action::AddNext:
         case Action::AddQueue:
             if (view.trackOption) {
-                view.message = controller.queue.append(view.trackOption->path) ? "Added to queue" : "Queue is full";
+                const bool next = action == Action::AddNext;
+                const bool added = next ? controller.queue.playNext(view.trackOption->path)
+                                        : controller.queue.append(view.trackOption->path);
+                view.message = added ? (next ? "Queued to play next" : "Added to queue") : "Queue is full";
                 view.screen = Screen::Library;
             }
+            break;
+        case Action::PlayQueueItem:
+            if (view.screen == Screen::Queue) activateItem(view, controller);
             break;
         case Action::AddList:
             if (view.trackOption) openLists(view, true);
@@ -295,6 +311,7 @@ bool applyAction(Action action, PlayerView& view, AudioEngine& audio, LibraryVie
                 (action == Action::RenameList && (view.pickingPlaylist || view.itemFocus >= lists.size()))) break;
             const auto index = action == Action::RenameList ? std::optional<unsigned>(view.itemFocus) : std::nullopt;
             std::string name = index ? lists[*index].name : "";
+            power.release();
             if (!keyboard(name, "Playlist name")) break;
             if (!renamePlaylist(lists, index, std::move(name))) {
                 view.message = "Name unavailable or playlist limit reached";
@@ -311,7 +328,12 @@ bool applyAction(Action action, PlayerView& view, AudioEngine& audio, LibraryVie
         case Action::RemoveEntry:
         case Action::MoveEntryUp:
         case Action::MoveEntryDown:
-            if (view.playlist) {
+            if (view.screen == Screen::Queue) {
+                const bool down = action == Action::MoveEntryDown;
+                if (controller.queue.moveUpcoming(view.itemFocus, down)) {
+                    view.itemFocus = down ? view.itemFocus + 1 : view.itemFocus - 1;
+                }
+            } else if (view.playlist) {
                 auto& list = controller.data.playlists[*view.playlist];
                 if (action == Action::RemoveEntry) {
                     if (!removePlaylistTrack(list, view.itemFocus)) break;
@@ -338,7 +360,7 @@ bool applyAction(Action action, PlayerView& view, AudioEngine& audio, LibraryVie
     return true;
 }
 
-bool runPlayer() {
+bool runPlayer(PowerManager& power, PlayerData initialData) {
     PlayerUi ui;
     if (!ui.ready()) {
         return false;
@@ -346,18 +368,39 @@ bool runPlayer() {
     LibraryService service;
     AudioEngine audio;
     StateWriter writer;
-    PlaybackController controller(audio, writer);
+    PlaybackController controller(audio, writer, std::move(initialData));
     PlayerView view;
     audio.setSpectrumEnabled(controller.data.settings.display == PlayerDisplay::Spectrum);
     LibraryView library;
     std::shared_ptr<const Track> artworkTrack;
-    while (aptMainLoop()) {
+    u64 exitHintUntil = 0;
+    for (;;) {
+        if (aptShouldJumpToHome()) power.release();
+        if (!aptMainLoop()) break;
+        const auto now = svcGetSystemTick();
+        if (aptCheckHomePressRejected()) exitHintUntil = now + 3ULL * SYSCLOCK_ARM11;
         const auto status = service.status();
-        library.update(status.library);
-        controller.updateLibrary(status.library);
-        if (!applyAction(inputAction(view), view, audio, library, service, status, controller)) break;
+        if (power.displayEnabled()) {
+            library.update(status.library);
+            controller.updateLibrary(status.library);
+            if (!applyAction(inputAction(view), view, audio, library, service, status, controller, power)) break;
+        }
         const auto playback = audio.snapshot();
         controller.update(playback);
+        power.update(controller.data.settings.playWithLidClosed,
+                     playback.state == AudioState::Idle,
+                     playback.state == AudioState::Playing,
+                     playback.state == AudioState::Loading || controller.changingTrack(playback));
+        const bool display = power.displayEnabled();
+        audio.setSpectrumEnabled(display && controller.data.settings.display == PlayerDisplay::Spectrum);
+        if (!display) {
+            svcSleepThread(20'000'000);
+            continue;
+        }
+        view.lidSeen = power.lidSeen();
+        view.sleepBlocked = power.sleepBlocked();
+        view.sleepEvents = power.sleepEvents();
+        view.showExitHint = now < exitHintUntil;
         const auto requestedCover = controller.data.settings.display == PlayerDisplay::Cover
             ? playback.file : nullptr;
         if (requestedCover != artworkTrack) {
@@ -376,11 +419,15 @@ bool runPlayer() {
 } // namespace
 
 int run() {
+    const HomeButtonBlock homeBlock;
+    auto data = loadPlayerData(appDataRoot);
+    PowerManager power(data.settings.playWithLidClosed);
     const Graphics graphics;
-    if (runPlayer()) {
+    if (runPlayer(power, std::move(data))) {
         return 0;
     }
 
+    power.release();
     consoleInit(GFX_BOTTOM, nullptr);
     std::puts("Poket Music\n\nGraphics could not start.\n\n[START] Exit");
     while (aptMainLoop()) {

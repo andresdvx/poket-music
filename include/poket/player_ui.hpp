@@ -16,6 +16,10 @@ struct PlayerView {
     unsigned settingsFocus = 0;
     unsigned appearanceFocus = 0;
     bool invalidRoot = false;
+    bool lidSeen = false;
+    bool sleepBlocked = false;
+    bool showExitHint = false;
+    unsigned sleepEvents = 0;
     unsigned itemFocus = 0;
     unsigned trackMenuFocus = 0;
     std::optional<unsigned> playlist;
@@ -50,8 +54,12 @@ private:
     C3D_RenderTarget* top_ = nullptr;
     C3D_RenderTarget* bottom_ = nullptr;
     C2D_TextBuf text_ = nullptr;
+    C2D_SpriteSheet scene_ = nullptr;
     std::unique_ptr<class CoverTexture> coverTexture_;
     std::array<float, spectrumBands> spectrumLevels_{};
+    Screen scrollScreen_ = Screen::Player;
+    std::string scrollTrack_;
+    u64 scrollSince_ = 0;
 };
 
 } // namespace poket::music

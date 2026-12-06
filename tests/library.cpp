@@ -108,9 +108,20 @@ int main(int argc, char** argv) {
     fs::copy_file(argv[3], album / "vorbis.ogg");
     write(root / "ignored.txt", {});
 
-    auto library = std::make_shared<MusicLibrary>(scanMusic(root.string(), app));
+    ScanProgress progress;
+    auto library = std::make_shared<MusicLibrary>(scanMusic(root.string(), app, {}, [&](ScanProgress next) {
+        assert(!progress.saving && next.folders >= progress.folders && next.tracks >= progress.tracks);
+        progress = next;
+    }));
     assert(library->available && library->cacheSaved && library->reused == 0);
     assert(library->tracks.size() == 3 && library->folders.size() == 2);
+    assert(progress.saving && progress.tracks == 3 && progress.folders == 2);
+    bool cancel = false;
+    const auto partial = scanMusic(root.string(), app, [&] { return cancel; }, [&](ScanProgress next) {
+        assert(!next.saving);
+        cancel = next.tracks == 1;
+    });
+    assert(cancel && partial.tracks.size() == 1 && !partial.cacheSaved);
     const auto mp3 = std::find_if(library->tracks.begin(), library->tracks.end(),
                                   [](const Track& t) { return t.title == "Signal"; });
     assert(mp3 != library->tracks.end() && mp3->artist == "Álvaro" && mp3->album == "Noche");

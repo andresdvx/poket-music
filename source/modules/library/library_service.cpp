@@ -40,6 +40,7 @@ void LibraryService::scan(std::string root) {
         const Guard guard(lock_);
         if (!root.empty()) requestedRoot_ = std::move(root);
         status_.scanning = true;
+        status_.progress = {};
         ++scanRevision_;
     }
     LightEvent_Signal(&wake_);
@@ -98,13 +99,20 @@ void LibraryService::run() {
             continue;
         }
         if (revision != completed) {
+            u64 nextReport = 0;
             auto library = std::make_shared<MusicLibrary>(scanMusic(root, appDataRoot, [&] {
                 return exit_.load() || scanRevision_.load() != revision;
+            }, [&](ScanProgress progress) {
+                const auto now = svcGetSystemTick();
+                if (!progress.saving && now < nextReport) return;
+                nextReport = now + SYSCLOCK_ARM11 / 8;
+                const Guard guard(lock_);
+                if (scanRevision_ == revision) status_.progress = progress;
             }));
             completed = revision;
             {
                 const Guard guard(lock_);
-                if (scanRevision_ == revision) status_ = {std::move(library), false, saved};
+                if (scanRevision_ == revision) status_ = {std::move(library), false, saved, {}};
             }
             continue;
         }

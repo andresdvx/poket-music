@@ -18,6 +18,7 @@ struct Palette {
     u32 record;
     u32 groove;
     u32 error;
+    u32 ink;
 };
 
 Palette palette(bool light, AccentColor accent);

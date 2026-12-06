@@ -9,7 +9,7 @@ namespace poket::music {
 
 class PlaybackController {
 public:
-    PlaybackController(AudioEngine& audio, StateWriter& writer);
+    PlaybackController(AudioEngine& audio, StateWriter& writer, PlayerData initialData);
     void updateLibrary(std::shared_ptr<const MusicLibrary> library);
     const Track* lookup(std::string_view path) const;
     void start(std::vector<std::string> paths, unsigned selected, unsigned position = 0);
@@ -19,6 +19,9 @@ public:
     void testSource(AudioCommand command);
     bool resume();
     void update(const PlaybackSnapshot& playback);
+    bool changingTrack(const PlaybackSnapshot& playback) const {
+        return requested_ && requested_ != playback.file;
+    }
     void checkpoint(const PlaybackSnapshot& playback);
     void changeVolume(bool up);
     void toggleShuffle();

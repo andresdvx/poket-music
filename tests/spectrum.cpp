@@ -10,7 +10,8 @@ using namespace poket::music;
 static_assert(nextDisplay(PlayerDisplay::Cover) == PlayerDisplay::Spectrum);
 static_assert(nextDisplay(PlayerDisplay::Spectrum) == PlayerDisplay::Compact);
 static_assert(nextDisplay(PlayerDisplay::Compact) == PlayerDisplay::Cover);
-static_assert(nextAccent(AccentColor::Ice) == AccentColor::Mint);
+static_assert(nextAccent(AccentColor::Ice) == AccentColor::Peach);
+static_assert(nextAccent(AccentColor::Peach) == AccentColor::Mint);
 
 int main() {
     SpectrumAnalyzer analyzer;

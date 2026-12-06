@@ -27,7 +27,15 @@ void PlaybackQueue::arrange(unsigned selected) {
 
 void PlaybackQueue::setShuffle(bool enabled) {
     if (shuffle_ == enabled) return;
-    const unsigned selected = order_.empty() ? 0 : order_[cursor_];
+    unsigned selected = order_.empty() ? 0 : order_[cursor_];
+    if (enabled && !std::is_sorted(order_.begin(), order_.end())) {
+        // Keep edits to the normal order when returning from shuffle.
+        std::vector<std::string> reordered;
+        reordered.reserve(order_.size());
+        for (const auto index : order_) reordered.push_back(std::move(paths_[index]));
+        paths_ = std::move(reordered);
+        selected = cursor_;
+    }
     shuffle_ = enabled;
     arrange(selected);
 }
@@ -36,6 +44,31 @@ bool PlaybackQueue::append(std::string path) {
     if (paths_.size() >= maxQueueTracks || !validTrackReference(path)) return false;
     order_.push_back(paths_.size());
     paths_.push_back(std::move(path));
+    return true;
+}
+
+bool PlaybackQueue::playNext(std::string path) {
+    if (order_.empty()) return append(std::move(path));
+    const auto next = order_.begin() + cursor_ + 1;
+    const auto existing = std::find_if(next, order_.end(), [&](unsigned index) {
+        return paths_[index] == path;
+    });
+    if (existing != order_.end()) {
+        std::rotate(next, existing, existing + 1);
+        return true;
+    }
+    if (!append(std::move(path))) return false;
+    std::rotate(order_.begin() + cursor_ + 1, order_.end() - 1, order_.end());
+    return true;
+}
+
+bool PlaybackQueue::canMoveUpcoming(unsigned row, bool down) const {
+    return row > cursor_ && row < size() && (down ? row + 1 < size() : row - 1 > cursor_);
+}
+
+bool PlaybackQueue::moveUpcoming(unsigned row, bool down) {
+    if (!canMoveUpcoming(row, down)) return false;
+    std::swap(order_[row], order_[down ? row + 1 : row - 1]);
     return true;
 }
 

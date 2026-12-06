@@ -5,9 +5,9 @@
 
 namespace poket::music {
 
-PlaybackController::PlaybackController(AudioEngine& audio, StateWriter& writer)
+PlaybackController::PlaybackController(AudioEngine& audio, StateWriter& writer, PlayerData initialData)
     : queue(static_cast<std::uint32_t>(svcGetSystemTick())),
-      data(loadPlayerData(appDataRoot)), audio_(audio), writer_(writer) {
+      data(std::move(initialData)), audio_(audio), writer_(writer) {
     audio_.setVolume(data.settings.volume);
     queue.setShuffle(data.settings.shuffle);
     queue.setRepeat(data.settings.repeat);

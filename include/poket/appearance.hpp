@@ -2,12 +2,13 @@
 
 namespace poket::music {
 
-enum class AccentColor { Mint, Amber, Ice };
+enum class AccentColor { Mint, Amber, Ice, Peach };
 enum class PlayerDisplay { Cover, Spectrum, Compact };
 
 constexpr AccentColor nextAccent(AccentColor color) {
     return color == AccentColor::Mint ? AccentColor::Amber
-         : color == AccentColor::Amber ? AccentColor::Ice : AccentColor::Mint;
+         : color == AccentColor::Amber ? AccentColor::Ice
+         : color == AccentColor::Ice ? AccentColor::Peach : AccentColor::Mint;
 }
 
 constexpr PlayerDisplay nextDisplay(PlayerDisplay display) {

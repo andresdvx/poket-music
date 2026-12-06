@@ -35,8 +35,9 @@ Action inputAction(const PlayerView& view) {
         } else if (screen == Screen::Lists && !view.pickingPlaylist) {
             if (keys & KEY_DLEFT) return Action::RenameList;
             if (keys & KEY_DRIGHT) return Action::History;
-        } else if (screen == Screen::Queue && (keys & (KEY_DLEFT | KEY_DRIGHT))) {
-            return Action::Repeat;
+        } else if (screen == Screen::Queue) {
+            if (keys & KEY_DLEFT) return Action::MoveEntryUp;
+            if (keys & KEY_DRIGHT) return Action::MoveEntryDown;
         }
     }
     if (keys & KEY_L) return Action::PreviousTrack;

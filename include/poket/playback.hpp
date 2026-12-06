@@ -23,6 +23,9 @@ public:
     explicit PlaybackQueue(std::uint32_t seed);
     void replace(std::vector<std::string> paths, unsigned selected);
     bool append(std::string path);
+    bool playNext(std::string path);
+    bool canMoveUpcoming(unsigned row, bool down) const;
+    bool moveUpcoming(unsigned row, bool down);
     bool select(unsigned row);
     bool next(Advance reason);
     bool previous();
@@ -63,8 +66,9 @@ struct PlayerSettings {
     RepeatMode repeat = RepeatMode::Off;
     std::string lastPath;
     unsigned lastPosition = 0;
-    AccentColor accent = AccentColor::Mint;
+    AccentColor accent = AccentColor::Peach;
     PlayerDisplay display = PlayerDisplay::Cover;
+    bool playWithLidClosed = true;
 };
 
 struct PlayerData {
