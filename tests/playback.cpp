@@ -51,6 +51,8 @@ int main(int argc, char** argv) {
 
     PlayerData data;
     data.settings = {40, true, true, RepeatMode::All, second, 73};
+    data.settings.accent = AccentColor::Amber;
+    data.settings.display = PlayerDisplay::Spectrum;
     assert(renamePlaylist(data.playlists, std::nullopt, "  Mix á  "));
     assert(!renamePlaylist(data.playlists, std::nullopt, "MIX Á"));
     assert(renamePlaylist(data.playlists, 0, "Night \"mix\""));
@@ -66,6 +68,7 @@ int main(int argc, char** argv) {
     assert(loaded.settings.volume == 40 && loaded.settings.lightTheme && loaded.settings.shuffle);
     assert(loaded.settings.repeat == RepeatMode::All && loaded.settings.lastPath == second &&
            loaded.settings.lastPosition == 73);
+    assert(loaded.settings.accent == AccentColor::Amber && loaded.settings.display == PlayerDisplay::Spectrum);
     assert(loaded.playlists.size() == 1 && loaded.playlists[0].name == "Night \"mix\"");
     assert(loaded.playlists[0].tracks == std::vector<std::string>{second});
     assert(loaded.history.size() == maxHistory && loaded.history.front().playedAt == maxHistory);
@@ -79,6 +82,10 @@ int main(int argc, char** argv) {
     data.settings.volume = 80;
     assert(savePlayerData(app.string(), data, static_cast<unsigned>(SavePart::Settings)));
     assert(loadPlayerData(app.string()).settings.volume == 80);
+    std::ofstream(settings) << "{\"version\":1,\"lightTheme\":true}";
+    loaded = loadPlayerData(app.string());
+    assert(loaded.settings.lightTheme && loaded.settings.accent == AccentColor::Mint &&
+           loaded.settings.display == PlayerDisplay::Cover);
 
     MusicLibrary catalogue;
     catalogue.root = "sdmc:/Music";

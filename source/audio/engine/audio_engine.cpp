@@ -1,8 +1,8 @@
 #include "poket/audio_engine.hpp"
 #include "poket/wav.hpp"
+#include "audio/output/ndsp_audio_output.hpp"
 
 #include <algorithm>
-#include <array>
 #include <cmath>
 #include <limits>
 #include <new>
@@ -10,107 +10,13 @@
 namespace poket::music {
 namespace {
 
-constexpr int channel = 0;
-constexpr unsigned framesPerBuffer = 1024;
-constexpr unsigned bufferCount = 3;
+constexpr unsigned framesPerBuffer = NdspAudioOutput::framesPerBuffer;
+constexpr u64 spectrumInterval = SYSCLOCK_ARM11 / 22;
 constexpr unsigned toneRate = 32000;
 constexpr unsigned toneFrames = 2 * toneRate;
 constexpr char wavPath[] = "sdmc:/Music/test.wav";
 constexpr char mp3Path[] = "sdmc:/Music/test.mp3";
 constexpr char vorbisPath[] = "sdmc:/Music/test.ogg";
-
-class NdspAudioOutput {
-public:
-    ~NdspAudioOutput() { close(); }
-
-    const char* open(unsigned channels, unsigned rate) {
-        samples_ = static_cast<s16*>(linearAlloc(bufferCount * framesPerBuffer * 2 * sizeof(s16)));
-        if (!samples_) {
-            return "Error: out of linear memory.";
-        }
-        const Result result = ndspInit();
-        if (R_FAILED(result)) {
-            close();
-            return "Error: NDSP init failed.\nCheck /3ds/dspfirm.cdc.";
-        }
-        initialized_ = true;
-        for (unsigned index = 0; index < bufferCount; ++index) {
-            buffers_[index].data_pcm16 = samples_ + index * framesPerBuffer * 2;
-        }
-        channels_ = channels;
-        ndspSetOutputMode(NDSP_OUTPUT_STEREO);
-        ndspChnSetInterp(channel, NDSP_INTERP_LINEAR);
-        ndspChnSetRate(channel, static_cast<float>(rate));
-        ndspChnSetFormat(channel, channels == 1 ? NDSP_FORMAT_MONO_PCM16 : NDSP_FORMAT_STEREO_PCM16);
-        return nullptr;
-    }
-
-    void close() {
-        if (initialized_) {
-            ndspChnWaveBufClear(channel);
-            // End the DSP session before freeing memory it may still reference.
-            ndspExit();
-            initialized_ = false;
-        }
-        if (samples_) {
-            linearFree(samples_);
-            samples_ = nullptr;
-        }
-        buffers_ = {};
-        starts_ = {};
-        next_ = 0;
-    }
-
-    s16* writable() {
-        auto& buffer = buffers_[next_];
-        return busy(buffer) ? nullptr : buffer.data_pcm16;
-    }
-
-    bool submit(unsigned frames, std::uint64_t firstFrame) {
-        auto& buffer = buffers_[next_];
-        const auto bytes = frames * channels_ * sizeof(s16);
-        if (R_FAILED(DSP_FlushDataCache(buffer.data_pcm16, bytes))) {
-            return false;
-        }
-        buffer.nsamples = frames;
-        starts_[next_] = firstFrame;
-        ndspChnWaveBufAdd(channel, &buffer);
-        next_ = (next_ + 1) % bufferCount;
-        return true;
-    }
-
-    bool drained() const {
-        return std::none_of(buffers_.begin(), buffers_.end(), busy);
-    }
-
-    std::uint64_t position(std::uint64_t previous) const {
-        const auto sequence = ndspChnGetWaveBufSeq(channel);
-        const auto sample = ndspChnGetSamplePos(channel);
-        if (!sequence || sequence != ndspChnGetWaveBufSeq(channel)) {
-            return previous;
-        }
-        for (unsigned index = 0; index < bufferCount; ++index) {
-            const auto& buffer = buffers_[index];
-            if (sequence == buffer.sequence_id && busy(buffer)) {
-                return std::max(previous, starts_[index] + std::min(sample, buffer.nsamples));
-            }
-        }
-        return previous;
-    }
-
-private:
-    static bool busy(const ndspWaveBuf& buffer) {
-        const auto status = static_cast<const volatile ndspWaveBuf&>(buffer).status;
-        return status == NDSP_WBUF_QUEUED || status == NDSP_WBUF_PLAYING;
-    }
-
-    std::array<ndspWaveBuf, bufferCount> buffers_{};
-    std::array<std::uint64_t, bufferCount> starts_{};
-    s16* samples_ = nullptr;
-    unsigned channels_ = 0;
-    unsigned next_ = 0;
-    bool initialized_ = false;
-};
 
 unsigned fillTone(s16* pcm, unsigned offset) {
     constexpr unsigned fade = toneRate / 100;
@@ -195,6 +101,10 @@ void AudioEngine::setVolume(unsigned percent) {
     if (worker_) LightEvent_Signal(&wake_);
 }
 
+void AudioEngine::setSpectrumEnabled(bool enabled) {
+    if (spectrumEnabled_.exchange(enabled) != enabled && worker_) LightEvent_Signal(&wake_);
+}
+
 void AudioEngine::onAptEvent(APT_HookType event, void* context) {
     auto& audio = *static_cast<AudioEngine*>(context);
     if (event == APTHOOK_ONSUSPEND || event == APTHOOK_ONSLEEP) {
@@ -208,6 +118,8 @@ void AudioEngine::onAptEvent(APT_HookType event, void* context) {
 void AudioEngine::run() {
     std::unique_ptr<AudioDecoder> decoder;
     NdspAudioOutput output;
+    std::unique_ptr<SpectrumAnalyzer> analyzer;
+    u64 lastSpectrum = 0;
     bool active = false;
     bool paused = false;
     bool endOfInput = false;
@@ -229,6 +141,7 @@ void AudioEngine::run() {
         decoder.reset();
         active = false;
         view.end = end;
+        view.spectrum = {};
         report(state, detail);
     };
 
@@ -295,17 +208,18 @@ void AudioEngine::run() {
             } else {
                 active = true;
                 currentVolume = volume_.load();
-                ndspSetMasterVol(currentVolume / 100.0f);
+                output.volume(currentVolume);
                 view.duration = static_cast<unsigned>(total / rate);
                 report(AudioState::Playing);
             }
         } else if (command == AudioCommand::TogglePause && active) {
             paused = !paused;
-            ndspChnSetPaused(channel, paused);
+            output.pause(paused);
+            view.spectrum = {};
             report(paused ? AudioState::Paused : AudioState::Playing);
         } else if (active && (command == AudioCommand::SeekBack ||
                               command == AudioCommand::SeekForward)) {
-            played = output.position(played);
+            played = std::max(played, output.position().played);
             const auto step = std::uint64_t{rate} * 5;
             const auto position = std::min(played, total);
             const auto target = command == AudioCommand::SeekForward
@@ -325,30 +239,59 @@ void AudioEngine::run() {
                 finish(AudioState::Error, error);
                 continue;
             }
-            ndspChnSetPaused(channel, paused);
+            output.pause(paused);
             currentVolume = volume_.load();
-            ndspSetMasterVol(currentVolume / 100.0f);
+            output.volume(currentVolume);
             played = decoded = target;
             view.elapsed = static_cast<unsigned>(played / rate);
+            view.spectrum = {};
             publish(view);
             endOfInput = false;
         }
 
         if (active && currentVolume != volume_.load()) {
             currentVolume = volume_.load();
-            ndspSetMasterVol(currentVolume / 100.0f);
+            output.volume(currentVolume);
+        }
+        const bool visualizing = spectrumEnabled_.load();
+        if (!visualizing) {
+            analyzer.reset();
+            if (view.spectrum != Spectrum{}) {
+                view.spectrum = {};
+                publish(view);
+            }
         }
         if (!active || paused || suspended_.load()) {
             LightEvent_Wait(&wake_);
             continue;
         }
 
-        played = output.position(played);
+        const auto position = output.position();
+        played = std::max(played, position.played);
+        bool changed = false;
         const auto elapsed = static_cast<unsigned>(std::min(played, total) / rate);
         if (view.elapsed != elapsed) {
             view.elapsed = elapsed;
-            publish(view);
+            changed = true;
         }
+        if (visualizing) {
+            const auto now = svcGetSystemTick();
+            if (now - lastSpectrum >= spectrumInterval) {
+                lastSpectrum = now;
+                if (!analyzer) analyzer.reset(new (std::nothrow) SpectrumAnalyzer);
+                Spectrum levels{};
+                if (analyzer && position.pcm && position.frames) {
+                    const auto count = std::min(SpectrumAnalyzer::windowSize, position.frames);
+                    const auto start = std::min(position.offset, position.frames - count);
+                    levels = analyzer->analyze(position.pcm + start * channels, count, channels);
+                }
+                if (levels != view.spectrum) {
+                    view.spectrum = levels;
+                    changed = true;
+                }
+            }
+        }
+        if (changed) publish(view);
         while (!endOfInput) {
             auto* pcm = output.writable();
             if (!pcm) {

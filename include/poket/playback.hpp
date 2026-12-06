@@ -6,6 +6,7 @@
 #include <string>
 #include <string_view>
 #include <vector>
+#include "poket/appearance.hpp"
 
 namespace poket::music {
 
@@ -62,6 +63,8 @@ struct PlayerSettings {
     RepeatMode repeat = RepeatMode::Off;
     std::string lastPath;
     unsigned lastPosition = 0;
+    AccentColor accent = AccentColor::Mint;
+    PlayerDisplay display = PlayerDisplay::Cover;
 };
 
 struct PlayerData {

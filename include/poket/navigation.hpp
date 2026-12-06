@@ -4,7 +4,7 @@
 
 namespace poket::music {
 
-enum class Screen { Player, Library, Queue, Lists, TrackMenu, Sources, Settings };
+enum class Screen { Player, Library, Queue, Lists, TrackMenu, Sources, Settings, Appearance };
 enum class Action {
     None, Player, Library, Sources, Settings, Back, OpenSettings, ToggleView,
     Up, Down, Confirm, PlayPause, SeekBack, SeekForward, Stop,
@@ -13,7 +13,7 @@ enum class Action {
     Row0, Row1, Row2, Row3, Queue, Lists, TrackMenu, PreviousTrack, NextTrack,
     Shuffle, Repeat, VolumeDown, VolumeUp, NewList, RenameList, ListPlayback,
     RemoveEntry, MoveEntryUp, MoveEntryDown, History, AddQueue, AddList, PlayTrack,
-    Options0, Options1, Options2, Options3
+    Options0, Options1, Options2, Options3, Appearance, Accent, Display
 };
 
 struct Rect {
@@ -60,11 +60,17 @@ inline constexpr std::array<Control, 4> sourceControls{{
 }};
 
 inline constexpr std::array<Control, 5> settingsControls{{
-    {{12, 49, 296, 30}, Action::Theme, "Theme"},
+    {{12, 49, 296, 30}, Action::Appearance, "Appearance"},
     {{12, 83, 296, 30}, Action::MusicFolder, "Music folder"},
     {{12, 117, 296, 30}, Action::Rescan, "Refresh library"},
     {{12, 151, 296, 30}, Action::Sources, "Test sources"},
     {{12, 185, 296, 30}, Action::Exit, "Exit to Homebrew Launcher"},
+}};
+
+inline constexpr std::array<Control, 3> appearanceControls{{
+    {{12, 61, 296, 38}, Action::Theme, "Theme"},
+    {{12, 112, 296, 38}, Action::Accent, "Accent"},
+    {{12, 163, 296, 38}, Action::Display, "Display"},
 }};
 
 inline constexpr std::array<Control, 5> libraryTabs{{
@@ -158,6 +164,7 @@ constexpr Action touchAction(Screen screen, int x, int y, bool editingPlaylist =
         case Screen::TrackMenu: return hit(trackControls, x, y);
         case Screen::Sources: return hit(sourceControls, x, y);
         case Screen::Settings: return hit(settingsControls, x, y);
+        case Screen::Appearance: return hit(appearanceControls, x, y);
     }
     return Action::None;
 }

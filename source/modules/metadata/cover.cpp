@@ -1,6 +1,7 @@
 #include "metadata.hpp"
-#include "library_storage.hpp"
-#include "file_handle.hpp"
+#include "core/filesystem/file_handle.hpp"
+#include "core/filesystem/file_stamp.hpp"
+#include "storage/safe_write.hpp"
 
 #include <algorithm>
 #include <memory>

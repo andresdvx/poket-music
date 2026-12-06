@@ -1,7 +1,7 @@
 #include "poket/player_storage.hpp"
 #include "poket/library.hpp"
-#include "file_handle.hpp"
-#include "library_storage.hpp"
+#include "core/filesystem/file_handle.hpp"
+#include "safe_write.hpp"
 
 #include <algorithm>
 #include <cassert>
@@ -103,6 +103,10 @@ PlayerData loadPlayerData(const std::string& appRoot) {
         data.settings.lightTheme = flag(settings, "lightTheme");
         data.settings.shuffle = flag(settings, "shuffle");
         data.settings.repeat = static_cast<RepeatMode>(number(settings, "repeat", 0, 2));
+        data.settings.accent = static_cast<AccentColor>(
+            number(settings, "accent", 0, static_cast<unsigned>(AccentColor::Ice)));
+        data.settings.display = static_cast<PlayerDisplay>(
+            number(settings, "display", 0, static_cast<unsigned>(PlayerDisplay::Compact)));
         auto path = str(settings, "lastPath", 1000);
         if (validTrackReference(path)) {
             data.settings.lastPath = std::move(path);
@@ -156,7 +160,8 @@ bool savePlayerData(const std::string& appRoot, const PlayerData& data, unsigned
         saved &= write(appRoot + "/config/settings.json", {
             {"volume", Json(double(cfg.volume))}, {"lightTheme", Json(cfg.lightTheme)},
             {"shuffle", Json(cfg.shuffle)}, {"repeat", Json(double(cfg.repeat))},
-            {"lastPath", Json(cfg.lastPath)}, {"lastPosition", Json(double(cfg.lastPosition))}
+            {"lastPath", Json(cfg.lastPath)}, {"lastPosition", Json(double(cfg.lastPosition))},
+            {"accent", Json(double(cfg.accent))}, {"display", Json(double(cfg.display))}
         });
     }
     if (parts & static_cast<unsigned>(SavePart::Playlists)) {

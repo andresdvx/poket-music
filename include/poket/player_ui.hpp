@@ -14,7 +14,7 @@ struct PlayerView {
     unsigned playerFocus = 0;
     unsigned sourceFocus = 0;
     unsigned settingsFocus = 0;
-    bool lightTheme = false;
+    unsigned appearanceFocus = 0;
     bool invalidRoot = false;
     unsigned itemFocus = 0;
     unsigned trackMenuFocus = 0;
@@ -50,9 +50,8 @@ private:
     C3D_RenderTarget* top_ = nullptr;
     C3D_RenderTarget* bottom_ = nullptr;
     C2D_TextBuf text_ = nullptr;
-    C3D_Tex coverTexture_{};
-    bool coverReady_ = false;
-    std::shared_ptr<const CoverPixels> uploaded_;
+    std::unique_ptr<class CoverTexture> coverTexture_;
+    std::array<float, spectrumBands> spectrumLevels_{};
 };
 
 } // namespace poket::music

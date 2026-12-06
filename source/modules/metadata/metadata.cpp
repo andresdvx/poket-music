@@ -1,5 +1,5 @@
 #include "metadata.hpp"
-#include "file_handle.hpp"
+#include "core/filesystem/file_handle.hpp"
 #include "poket/audio_decoder.hpp"
 #include "poket/wav.hpp"
 

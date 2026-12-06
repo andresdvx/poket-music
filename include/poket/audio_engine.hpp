@@ -4,6 +4,7 @@
 #include <atomic>
 #include <memory>
 #include "poket/library.hpp"
+#include "poket/spectrum.hpp"
 
 namespace poket::music {
 
@@ -19,6 +20,7 @@ struct PlaybackSnapshot {
     unsigned duration = 0;
     std::shared_ptr<const Track> file;
     AudioEnd end = AudioEnd::None;
+    Spectrum spectrum{};
 };
 
 class AudioEngine {
@@ -31,6 +33,7 @@ public:
     void send(AudioCommand command);
     void play(std::shared_ptr<const Track> track, unsigned resumeSeconds = 0);
     void setVolume(unsigned percent);
+    void setSpectrumEnabled(bool enabled);
     PlaybackSnapshot snapshot() const;
 
 private:
@@ -46,6 +49,7 @@ private:
     std::shared_ptr<const Track> pendingTrack_;
     unsigned pendingPosition_ = 0;
     std::atomic<unsigned> volume_{100};
+    std::atomic<bool> spectrumEnabled_{false};
     std::atomic<bool> suspended_{false};
     mutable LightLock snapshotLock_{};
     PlaybackSnapshot snapshot_{};

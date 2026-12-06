@@ -22,7 +22,7 @@ Usa la ruta de tu instalación si difiere de `/opt/devkitpro`. El resultado es `
 1. Copia `poket-music.3dsx` a `/3ds/poket-music/poket-music.3dsx` en la tarjeta SD.
 2. Abre **Poket Music** desde Homebrew Launcher. Arriba aparece **Now Playing** y abajo puedes alternar entre **Player**, **Library**, **Queue**, **Lists** y **Settings**.
 3. Para reproducir el tono de 440 Hz, abre **Settings → Test sources** y selecciona **Test tone**.
-4. En **Settings**, cambia el tema y comprueba que se conserva al reiniciar. Toca **Exit to Homebrew Launcher** para salir.
+4. En **Settings → Appearance**, cambia el tema, el color de acento y la vista de reproducción. Comprueba que los cambios se conservan al reiniciar. Toca **Exit to Homebrew Launcher** en **Settings** para salir.
 
 ### Probar NDSP y los decodificadores
 
@@ -42,7 +42,7 @@ Si NDSP no inicia, comprueba que la SD contiene `/3ds/dspfirm.cdc`. El ejemplo o
 | **Izquierda / Derecha** | Salta cinco segundos en Player y cambia de pestaña en Library |
 | **L / R** | Pista anterior o siguiente en Player. Cambia de página en Library, Queue y Lists |
 | **Y** | Abre Library desde Player, muestra las acciones de la pista enfocada en Library y alterna el modo aleatorio en Queue |
-| **SELECT** | Alterna entre Player y Library |
+| **SELECT** | Cambia la vista en Player. Desde las demás pantallas vuelve a Player |
 | **START** | Abre o cierra Settings |
 | **B** | Sube un nivel en carpetas o grupos y vuelve a Player desde Library |
 
@@ -61,6 +61,26 @@ Para probar las portadas, usa una pista con una imagen JPEG o PNG incrustada, un
 3. En **Lists**, toca **New** para crear una playlist. Enfoca una lista con la cruceta y toca **Rename** para cambiar su nombre. Abre la lista y enfoca una pista antes de usar **Play**, **Remove**, **Move up** o **Move down**. **Remove** elimina la referencia de la playlist y conserva el archivo en la SD.
 4. En **Lists → History**, elige una pista reproducida recientemente para volver a abrirla. Los accesos de **Test sources** quedan fuera del historial.
 5. Ajusta el volumen en **Player**, reproduce una pista y sal desde **Settings**. Abre de nuevo Poket Music y pulsa **Resume** para continuar desde la última posición guardada. La aplicación guarda la posición en segundos y actualiza el punto de reanudación durante la reproducción, al pausar y al salir. La cola de la sesión se reconstruye al elegir una vista o playlist.
+
+### Apariencia y visualizador
+
+**Appearance** ofrece el tema oscuro **Graphite**, el claro **Daylight** y los acentos **Mint**, **Amber** e **Ice**. **Display** alterna entre **Cover**, **Spectrum** y **Compact**. La vista compacta dedica el ancho de la pantalla a los metadatos. También puedes alternar la vista con **SELECT** desde **Player**.
+
+En **Spectrum**, reproduce una canción o el tono de prueba. Las 12 bandas se calculan mediante una FFT de 512 muestras PCM en el trabajador de audio, hasta aproximadamente 22 veces por segundo. Comprueba que las barras responden al audio, se vacían al pausar o detener y vuelven al reanudar. En **Cover** y **Compact** el análisis permanece desactivado. El coste en Old Nintendo 3DS queda pendiente de medición.
+
+## Estructura de source
+
+| Ruta | Responsabilidad |
+| --- | --- |
+| `source/main.cpp` y `source/core/` | Punto de entrada, ciclo de la aplicación, entrada y utilidades de archivos |
+| `source/platform/ctr/` | Inicialización de la plataforma y teclado de Nintendo 3DS |
+| `source/audio/` | Motor, decodificadores, buffers PCM, salida NDSP y análisis espectral |
+| `source/player/` | Control de reproducción, cola e historial |
+| `source/graphics/` y `source/ui/` | Texturas, componentes, pantallas, navegación y temas |
+| `source/modules/` | Biblioteca, metadatos, playlists y opciones de apariencia |
+| `source/storage/` | Caché y persistencia en SD |
+
+Make descubre los archivos C++ dentro de `source/` y conserva su jerarquía en `build/`. La disposición sigue el [plan del proyecto](plan.md). Los directorios del plan se incorporan conforme se implementan sus responsabilidades.
 
 ## Decisiones técnicas
 
@@ -84,7 +104,7 @@ La prueba del lector WAV se ejecuta con un compilador C++17 de escritorio. Pasa 
 
 ```sh
 mkdir -p build
-c++ -std=c++17 -Wall -Wextra -pedantic -Iinclude tests/wav.cpp source/wav.cpp -o build/test-wav
+c++ -std=c++17 -Wall -Wextra -pedantic -Iinclude tests/wav.cpp source/audio/decoders/wav.cpp -o build/test-wav
 ./build/test-wav build/wav-test-fixture.wav
 ```
 
@@ -93,24 +113,34 @@ Para comprobar los formatos comprimidos en escritorio, usa un MP3 y un Ogg Vorbi
 ```sh
 cc -std=c99 -O2 -DSTB_VORBIS_NO_PUSHDATA_API -c third_party/stb/stb_vorbis.c -o build/stb_vorbis-host.o
 c++ -std=c++17 -Iinclude -isystem third_party/minimp3 -isystem third_party/stb \
-    tests/compressed_audio.cpp source/mp3.cpp source/vorbis.cpp build/stb_vorbis-host.o -o build/test-compressed
+    tests/compressed_audio.cpp source/audio/decoders/mp3.cpp source/audio/decoders/vorbis.cpp \
+    build/stb_vorbis-host.o -o build/test-compressed
 ./build/test-compressed build/test.mp3 build/test.ogg
 ```
 
 Para comprobar la biblioteca con los mismos archivos de prueba:
 
 ```sh
-c++ -std=c++17 -Iinclude -isystem third_party/minimp3 -isystem third_party/stb -isystem third_party/picojson \
-    tests/library.cpp source/library.cpp source/library_view.cpp source/metadata.cpp source/cover.cpp \
-    source/wav.cpp source/mp3.cpp source/vorbis.cpp source/playback.cpp source/player_storage.cpp \
+c++ -std=c++17 -Iinclude -Isource -isystem third_party/minimp3 -isystem third_party/stb -isystem third_party/picojson \
+    tests/library.cpp source/modules/library/library.cpp source/ui/navigation/library_view.cpp \
+    source/modules/metadata/metadata.cpp source/modules/metadata/cover.cpp \
+    source/audio/decoders/*.cpp source/player/queue/playback_queue.cpp source/player/state/history.cpp \
+    source/modules/playlists/playlists.cpp source/storage/player_storage.cpp \
     build/stb_vorbis-host.o -o build/test-library
 ./build/test-library "$(mktemp -d build/library-test.XXXXXX)" build/test.mp3 build/test.ogg
 ```
 
 Las pruebas de cola y almacenamiento se compilan con los mismos archivos, sustituyendo `tests/library.cpp` por `tests/playback.cpp`. Pasa un directorio temporal vacío como único argumento.
 
+El visualizador se puede verificar con señales sintéticas sin NDSP.
+
+```sh
+c++ -std=c++17 -Wall -Wextra -pedantic -Iinclude tests/spectrum.cpp source/audio/dsp/spectrum.cpp -o build/test-spectrum
+./build/test-spectrum
+```
+
 ## Roadmap
 
-La siguiente fase aborda personalización y visualización de audio. La reproducción con la tapa cerrada requiere su propia validación en hardware.
+La siguiente fase prepara la release v0.1.0 e incluye optimización, pruebas en hardware y empaquetado. La reproducción con la tapa cerrada requiere su propia validación en hardware.
 
 [Closed-Lid Playback](docs/closed-lid-playback.md)

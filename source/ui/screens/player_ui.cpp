@@ -1,75 +1,13 @@
 #include "poket/player_ui.hpp"
+#include "graphics/cover_texture.hpp"
+#include "ui/components/canvas.hpp"
 
 #include <algorithm>
 #include <cstdio>
+#include <new>
 
 namespace poket::music {
 namespace {
-
-constexpr u32 rgb(unsigned value) {
-    return C2D_Color32((value >> 16) & 255, (value >> 8) & 255, value & 255, 255);
-}
-
-struct Palette {
-    u32 background;
-    u32 panel;
-    u32 raised;
-    u32 line;
-    u32 text;
-    u32 muted;
-    u32 accent;
-    u32 onAccent;
-    u32 cover;
-    u32 record;
-    u32 groove;
-    u32 error;
-};
-
-constexpr Palette graphite{
-    rgb(0x10171D), rgb(0x19242D), rgb(0x24343E), rgb(0x344952),
-    rgb(0xF5F0E7), rgb(0xABBCC1), rgb(0xA9E3C3), rgb(0x162C25),
-    rgb(0x28463E), rgb(0x132523), rgb(0x35514A), rgb(0xFFC4BA),
-};
-
-constexpr Palette daylight{
-    rgb(0xF5F1E7), rgb(0xFFFDF5), rgb(0xE8EEE6), rgb(0xC0CAC1),
-    rgb(0x192A28), rgb(0x495F58), rgb(0x27684F), rgb(0xFFFFFF),
-    rgb(0xBCD9C6), rgb(0x1C3C34), rgb(0x47665C), rgb(0x9B3129),
-};
-
-class Canvas {
-public:
-    explicit Canvas(C2D_TextBuf buffer) : text_(buffer) {}
-
-    void text(const char* string, float x, float y, float scale, u32 color,
-              u32 align = C2D_AlignLeft, float maxWidth = 0) const {
-        C2D_Text parsed{};
-        C2D_TextParse(&parsed, text_, string);
-        C2D_TextOptimize(&parsed);
-        if (maxWidth > 0) {
-            float width = 0;
-            C2D_TextGetDimensions(&parsed, scale, scale, &width, nullptr);
-            if (width > maxWidth) scale *= maxWidth / width;
-        }
-        C2D_DrawText(&parsed, C2D_WithColor | align, x, y, 0.5f, scale, scale, color);
-    }
-
-    static void rect(Rect rect, u32 color) {
-        C2D_DrawRectSolid(rect.x, rect.y, 0.5f, rect.width, rect.height, color);
-    }
-
-    void button(const Control& control, const Palette& theme, bool selected,
-                const char* label = nullptr) const {
-        const auto r = control.bounds;
-        rect(r, selected ? theme.accent : theme.panel);
-        text(label ? label : control.label, r.x + r.width / 2.0f,
-             r.y + (r.height - 15) / 2.0f, 0.52f,
-             selected ? theme.onAccent : theme.text, C2D_AlignCenter);
-    }
-
-private:
-    C2D_TextBuf text_;
-};
 
 std::string shortened(std::string_view text, unsigned limit) {
     if (text.size() <= limit) return std::string(text);
@@ -120,35 +58,54 @@ void coverArt(const Palette& theme) {
     C2D_DrawCircleSolid(x, y, 0.5f, 3, theme.record);
 }
 
+void drawSpectrum(const Palette& theme, const std::array<float, spectrumBands>& spectrum) {
+    Canvas::rect({20, 62, 124, 124}, theme.panel);
+    for (int y : {79, 101, 123, 145, 167}) {
+        Canvas::rect({27, y, 110, 1}, theme.line);
+    }
+    for (unsigned i = 0; i < spectrum.size(); ++i) {
+        constexpr int base = 174;
+        const int height = 2 + static_cast<int>(spectrum[i] * 0.94f);
+        const auto x = 29 + static_cast<int>(9 * i);
+        Canvas::rect({x, base - height, 6, height}, height > 2 ? theme.accent : theme.line);
+    }
+}
+
 void nowPlaying(const Canvas& canvas, const Palette& theme, const PlaybackSnapshot& playback,
-                C3D_Tex* cover) {
+                C2D_Image cover, PlayerDisplay display, const std::array<float, spectrumBands>& spectrum) {
     canvas.text("Poket Music", 20, 13, 0.72f, theme.text);
     canvas.text("Now Playing", 380, 17, 0.50f, theme.muted, C2D_AlignRight);
     Canvas::rect({20, 45, 360, 1}, theme.line);
-    if (cover) {
-        static const Tex3DS_SubTexture full{coverSide, coverSide, 0, 1, 1, 0};
-        constexpr float scale = 124.0f / coverSide;
-        C2D_DrawImageAt({cover, &full}, 20, 62, 0.5f, nullptr, scale, scale);
-    } else {
-        coverArt(theme);
+    if (display == PlayerDisplay::Cover) {
+        if (cover.tex) {
+            constexpr float scale = 124.0f / coverSide;
+            C2D_DrawImageAt(cover, 20, 62, 0.5f, nullptr, scale, scale);
+        } else {
+            coverArt(theme);
+        }
+    } else if (display == PlayerDisplay::Spectrum) {
+        drawSpectrum(theme, spectrum);
     }
 
+    const bool compact = display == PlayerDisplay::Compact;
+    const int x = compact ? 20 : 164;
+    const int width = 380 - x;
     const bool error = playback.state == AudioState::Error;
     const bool engaged = playback.state == AudioState::Playing || playback.state == AudioState::Paused;
-    Canvas::rect({164, 63, 216, 23}, theme.panel);
-    canvas.text(stateLabel(playback.state), 173, 66, 0.50f,
+    Canvas::rect({x, 63, width, 23}, theme.panel);
+    canvas.text(stateLabel(playback.state), x + 9, 66, 0.50f,
                 error ? theme.error : (engaged ? theme.accent : theme.muted));
-    const auto trackTitle = playback.file ? shortened(playback.file->title, 36) : title(playback.track);
-    canvas.text(trackTitle.c_str(), 164, 94, 0.76f, theme.text, C2D_AlignLeft, 216);
+    const auto trackTitle = playback.file ? shortened(playback.file->title, compact ? 56 : 36) : title(playback.track);
+    canvas.text(trackTitle.c_str(), x, 94, compact ? 0.94f : 0.76f, theme.text, C2D_AlignLeft, width);
     if (error && playback.detail) {
-        canvas.text(playback.detail, 164, 127, 0.43f, error ? theme.error : theme.muted);
+        canvas.text(playback.detail, x, 127, 0.43f, theme.error, C2D_AlignLeft, width);
     } else if (playback.track != AudioCommand::None) {
         const auto artist = playback.file && !playback.file->artist.empty()
             ? shortened(playback.file->artist, 47) : "Unknown artist";
         const auto album = playback.file && !playback.file->album.empty()
             ? shortened(playback.file->album, 47) : "Unknown album";
-        canvas.text(artist.c_str(), 164, 128, 0.50f, theme.text, C2D_AlignLeft, 216);
-        canvas.text(album.c_str(), 164, 150, 0.48f, theme.muted, C2D_AlignLeft, 216);
+        canvas.text(artist.c_str(), x, 128, 0.50f, theme.text, C2D_AlignLeft, width);
+        canvas.text(album.c_str(), x, 150, 0.48f, theme.muted, C2D_AlignLeft, width);
         if (playback.file) {
             auto detail = shortened(playback.file->genre, 28);
             if (playback.file->number) {
@@ -156,11 +113,11 @@ void nowPlaying(const Canvas& canvas, const Palette& theme, const PlaybackSnapsh
                 detail += "Track " + std::to_string(playback.file->number);
             }
             if (!detail.empty()) {
-                canvas.text(detail.c_str(), 164, 172, 0.42f, theme.muted, C2D_AlignLeft, 216);
+                canvas.text(detail.c_str(), x, 172, 0.42f, theme.muted, C2D_AlignLeft, width);
             }
         }
     } else {
-        canvas.text("Choose a source to play.", 164, 128, 0.48f, theme.muted);
+        canvas.text("Choose a source to play.", x, 128, 0.48f, theme.muted);
     }
 
     Canvas::rect({20, 200, 360, 5}, theme.line);
@@ -313,7 +270,7 @@ void drawControls(const Canvas& canvas, const Palette& theme, const PlayerView& 
     canvas.button(tabs[1], theme, view.screen == Screen::Library);
     canvas.button(tabs[2], theme, view.screen == Screen::Queue);
     canvas.button(tabs[3], theme, view.screen == Screen::Lists);
-    canvas.button(tabs[4], theme, view.screen == Screen::Settings);
+    canvas.button(tabs[4], theme, view.screen == Screen::Settings || view.screen == Screen::Appearance);
 
     switch (view.screen) {
         case Screen::Player: {
@@ -326,7 +283,7 @@ void drawControls(const Canvas& canvas, const Palette& theme, const PlayerView& 
             }
             const auto volume = "Volume " + std::to_string(controller.data.settings.volume) + "%";
             canvas.text(volume.c_str(), 160, 190, 0.48f, theme.text, C2D_AlignCenter);
-            canvas.text(saveFailed ? "Could not save to SD" : "X  Play / Pause     L / R  Track     Y  Library",
+            canvas.text(saveFailed ? "Could not save to SD" : "X  Play / Pause     L / R  Track     SELECT  Display",
                         160, 214, 0.43f, theme.muted, C2D_AlignCenter);
             break;
         }
@@ -365,14 +322,26 @@ void drawControls(const Canvas& canvas, const Palette& theme, const PlayerView& 
             break;
         case Screen::Settings:
             for (unsigned i = 0; i < settingsControls.size(); ++i) {
-                canvas.button(settingsControls[i], theme, view.settingsFocus == i,
-                              i == 0 ? (view.lightTheme ? "Theme: Daylight" : "Theme: Graphite") : nullptr);
+                canvas.button(settingsControls[i], theme, view.settingsFocus == i);
             }
             canvas.text(view.invalidRoot ? "Enter a path starting with sdmc:/" :
                         saveFailed ? "Could not save to SD" : "Poket Music 0.0.1",
                         160, 220, 0.44f, view.invalidRoot || saveFailed ? theme.error : theme.muted,
                         C2D_AlignCenter);
             break;
+        case Screen::Appearance: {
+            const auto& settings = controller.data.settings;
+            const std::array<const char*, 3> labels{
+                settings.lightTheme ? "Theme: Daylight" : "Theme: Graphite",
+                accentLabel(settings.accent), displayLabel(settings.display)
+            };
+            for (unsigned i = 0; i < appearanceControls.size(); ++i) {
+                canvas.button(appearanceControls[i], theme, view.appearanceFocus == i, labels[i]);
+            }
+            canvas.text(saveFailed ? "Could not save to SD" : "A  Change     B  Back", 160, 218,
+                        0.45f, saveFailed ? theme.error : theme.muted, C2D_AlignCenter);
+            break;
+        }
     }
 }
 
@@ -391,6 +360,7 @@ PlayerUi::PlayerUi() {
     top_ = C2D_CreateScreenTarget(GFX_TOP, GFX_LEFT);
     bottom_ = C2D_CreateScreenTarget(GFX_BOTTOM, GFX_LEFT);
     text_ = C2D_TextBufNew(768);
+    coverTexture_.reset(new (std::nothrow) CoverTexture);
 }
 
 PlayerUi::~PlayerUi() {
@@ -400,7 +370,7 @@ PlayerUi::~PlayerUi() {
     if (text_) {
         C2D_TextBufDelete(text_);
     }
-    if (coverReady_) C3D_TexDelete(&coverTexture_);
+    coverTexture_.reset();
     if (top_) {
         C3D_RenderTargetDelete(top_);
     }
@@ -423,31 +393,23 @@ void PlayerUi::draw(const PlayerView& view, const PlaybackSnapshot& playback, co
     }
     C2D_TextBufClear(text_);
     const Canvas canvas(text_);
-    const auto& theme = view.lightTheme ? daylight : graphite;
-    const auto pixels = cover.track == playback.file ? cover.pixels : nullptr;
-    if (pixels && pixels != uploaded_) {
-        if (!coverReady_) {
-            coverReady_ = C3D_TexInit(&coverTexture_, coverSide, coverSide, GPU_RGB565);
-            if (coverReady_) C3D_TexSetFilter(&coverTexture_, GPU_LINEAR, GPU_LINEAR);
+    const auto& settings = controller.data.settings;
+    const auto theme = palette(settings.lightTheme, settings.accent);
+    C2D_Image texture{};
+    if (settings.display == PlayerDisplay::Cover && coverTexture_ && cover.track == playback.file) {
+        texture = coverTexture_->update(cover.pixels);
+    }
+    if (settings.display == PlayerDisplay::Spectrum && playback.state == AudioState::Playing) {
+        for (unsigned i = 0; i < spectrumBands; ++i) {
+            spectrumLevels_[i] += (playback.spectrum[i] - spectrumLevels_[i]) * 0.35f;
         }
-        if (coverReady_) {
-            // PICA200 stores each 8x8 tile in Morton order.
-            auto* tiled = static_cast<std::uint16_t*>(coverTexture_.data);
-            for (unsigned y = 0; y < coverSide; ++y) {
-                for (unsigned x = 0; x < coverSide; ++x) {
-                    const unsigned within = (x & 1) | ((y & 1) << 1) | ((x & 2) << 1) |
-                        ((y & 2) << 2) | ((x & 4) << 2) | ((y & 4) << 3);
-                    tiled[((y / 8) * (coverSide / 8) + x / 8) * 64 + within] = (*pixels)[y * coverSide + x];
-                }
-            }
-            C3D_TexFlush(&coverTexture_);
-            uploaded_ = pixels;
-        }
+    } else {
+        spectrumLevels_ = {};
     }
 
     C2D_TargetClear(top_, theme.background);
     C2D_SceneBegin(top_);
-    nowPlaying(canvas, theme, playback, pixels && pixels == uploaded_ ? &coverTexture_ : nullptr);
+    nowPlaying(canvas, theme, playback, texture, settings.display, spectrumLevels_);
 
     C2D_TargetClear(bottom_, theme.background);
     C2D_SceneBegin(bottom_);
