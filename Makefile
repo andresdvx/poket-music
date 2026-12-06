@@ -1,0 +1,41 @@
+.DEFAULT_GOAL := all
+.SUFFIXES:
+
+ifeq ($(strip $(DEVKITPRO)),)
+$(error Set DEVKITPRO to the devkitPro installation directory)
+endif
+
+DEVKITARM ?= $(DEVKITPRO)/devkitARM
+include $(DEVKITARM)/3ds_rules
+
+APP_TITLE := Poket Music
+APP_DESCRIPTION := Your music in your pocket.
+APP_AUTHOR := Poket Music contributors
+
+ARCH := -march=armv6k -mtune=mpcore -mfloat-abi=hard -mtp=soft
+CXXFLAGS := $(ARCH) -std=c++17 -O2 -g -Wall -Wextra -mword-relocations \
+            -ffunction-sections -fno-rtti -fno-exceptions -D__3DS__ \
+            -Iinclude -I$(CTRULIB)/include
+LDFLAGS := -specs=3dsx.specs -g $(ARCH) -Wl,-Map,build/poket-music.map
+LD := $(CXX)
+OFILES := build/main.o build/audio_engine.o build/wav.o
+LIBPATHS := -L$(CTRULIB)/lib
+LIBS := -lctru -lm
+_3DSXFLAGS := --smdh=poket-music.smdh
+
+.PHONY: all clean
+all: poket-music.3dsx
+
+poket-music.3dsx: poket-music.elf poket-music.smdh
+poket-music.elf: $(OFILES) Makefile
+
+build/%.o: source/%.cpp Makefile | build
+	$(CXX) $(CXXFLAGS) -MMD -MP -c $< -o $@
+
+build:
+	mkdir -p $@
+
+clean:
+	rm -rf build poket-music.elf poket-music.smdh poket-music.3dsx poket-music.lst
+
+-include $(OFILES:.o=.d)
