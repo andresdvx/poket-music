@@ -1,5 +1,7 @@
 # Decodificadores incluidos
 
+Los avisos del SDK enlazado se incluyen en el paquete local. [libctru](https://github.com/devkitPro/libctru#license), [Citro2D](https://github.com/devkitPro/citro2d/blob/master/LICENSE), [Citro3D](https://github.com/devkitPro/citro3d/blob/master/LICENSE).
+
 | Componente | Revisión | Licencia | Uso |
 | --- | --- | --- | --- |
 | [minimp3](https://github.com/lieff/minimp3/tree/48e3a085f0e1a99446b34614e1e7f17f09dc2e82) | `48e3a085f0e1a99446b34614e1e7f17f09dc2e82` | [CC0-1.0](minimp3/LICENSE) | MP3 con entrada mediante callbacks de archivo y búsqueda por muestra. Se compila sin SIMD para ARMv6K y se limita la asignación de su índice a 4 MiB. |

@@ -222,9 +222,10 @@ void AudioEngine::run() {
             played = std::max(played, output.position().played);
             const auto step = std::uint64_t{rate} * 5;
             const auto position = std::min(played, total);
-            const auto target = command == AudioCommand::SeekForward
+            auto target = command == AudioCommand::SeekForward
                 ? position + std::min(step, total - position)
                 : (position > step ? position - step : 0);
+            if (paused && total && target >= total) target = total - 1;
             if (target >= total) {
                 view.elapsed = view.duration;
                 finish(AudioState::Stopped, "Playback complete", AudioEnd::Completed);

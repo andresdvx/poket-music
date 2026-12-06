@@ -2,7 +2,7 @@
 
 *Your music in your pocket.*
 
-Versión 0.0.1 para Nintendo 3DS. Poket Music organiza y reproduce archivos WAV PCM, MP3 y Ogg Vorbis desde la SD. Incluye cola, playlists locales e historial. **Now Playing** muestra el estado de la reproducción, los metadatos y la portada en la pantalla superior.
+Versión 0.1.0 para Nintendo 3DS. Poket Music organiza y reproduce archivos WAV PCM, MP3 y Ogg Vorbis desde la SD. Incluye cola, playlists locales e historial. **Now Playing** muestra el estado de la reproducción, los metadatos y la portada en la pantalla superior.
 
 ## Compilar
 
@@ -139,8 +139,8 @@ c++ -std=c++17 -Wall -Wextra -pedantic -Iinclude tests/spectrum.cpp source/audio
 ./build/test-spectrum
 ```
 
-## Roadmap
+## Paquete v0.1.0
 
-La siguiente fase prepara la release v0.1.0 e incluye optimización, pruebas en hardware y empaquetado. La reproducción con la tapa cerrada requiere su propia validación en hardware.
+Tras compilar, ejecuta `python scripts/package_release.py` con Python 3. El ZIP y su suma SHA-256 quedan en `build/release/`. Extrae el ZIP en la raíz de la SD. El paquete local incluye el binario, los avisos de las dependencias y el protocolo de pruebas.
 
-[Closed-Lid Playback](docs/closed-lid-playback.md)
+[Cambios de v0.1.0](CHANGELOG.md) · [Validación en consola](docs/release-validation.md) · [Closed-Lid Playback](docs/closed-lid-playback.md)

@@ -325,7 +325,7 @@ void drawControls(const Canvas& canvas, const Palette& theme, const PlayerView& 
                 canvas.button(settingsControls[i], theme, view.settingsFocus == i);
             }
             canvas.text(view.invalidRoot ? "Enter a path starting with sdmc:/" :
-                        saveFailed ? "Could not save to SD" : "Poket Music 0.0.1",
+                        saveFailed ? "Could not save to SD" : "Poket Music " POKET_MUSIC_VERSION,
                         160, 220, 0.44f, view.invalidRoot || saveFailed ? theme.error : theme.muted,
                         C2D_AlignCenter);
             break;

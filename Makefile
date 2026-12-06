@@ -9,12 +9,13 @@ DEVKITARM ?= $(DEVKITPRO)/devkitARM
 include $(DEVKITARM)/3ds_rules
 
 APP_TITLE := Poket Music
-APP_DESCRIPTION := Your music in your pocket.
+APP_VERSION := 0.1.0
+APP_DESCRIPTION := Your music in your pocket. v$(APP_VERSION)
 APP_AUTHOR := @andressdvx
 
 ARCH := -march=armv6k -mtune=mpcore -mfloat-abi=hard -mtp=soft
 CXXFLAGS := $(ARCH) -std=c++17 -O2 -g -Wall -Wextra -mword-relocations \
-            -ffunction-sections -fno-rtti -fno-exceptions -D__3DS__ \
+            -ffunction-sections -fno-rtti -fno-exceptions -D__3DS__ -DPOKET_MUSIC_VERSION='"$(APP_VERSION)"' \
             -Iinclude -Isource -I$(CTRULIB)/include -isystem third_party/minimp3 -isystem third_party/stb \
             -isystem third_party/picojson
 LDFLAGS := -specs=3dsx.specs -g $(ARCH) -Wl,-Map,build/poket-music.map

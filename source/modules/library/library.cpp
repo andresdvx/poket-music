@@ -129,18 +129,30 @@ std::string parentFolder(std::string_view path) {
     return std::string(path.substr(0, slash == 0 || path[slash - 1] == ':' ? slash + 1 : slash));
 }
 
+namespace {
+
+unsigned foldedByte(std::string_view text, std::size_t index) {
+    const auto byte = static_cast<unsigned char>(text[index]);
+    if (byte >= 'A' && byte <= 'Z') return byte + ('a' - 'A');
+    if (index && static_cast<unsigned char>(text[index - 1]) == 0xc3 &&
+        byte >= 0x80 && byte <= 0x9e && byte != 0x97) return byte + 0x20;
+    return byte;
+}
+
+int compareTitles(std::string_view left, std::string_view right) {
+    const auto limit = std::min(left.size(), right.size());
+    for (std::size_t i = 0; i < limit; ++i) {
+        const auto a = foldedByte(left, i), b = foldedByte(right, i);
+        if (a != b) return a < b ? -1 : 1;
+    }
+    return left.size() == right.size() ? 0 : left.size() < right.size() ? -1 : 1;
+}
+
+} // namespace
+
 std::string foldText(std::string_view text) {
     std::string result(text);
-    for (std::size_t i = 0; i < result.size(); ++i) {
-        auto& byte = result[i];
-        if (byte >= 'A' && byte <= 'Z') byte = static_cast<char>(byte + ('a' - 'A'));
-        if (static_cast<unsigned char>(byte) == 0xc3 && i + 1 < result.size()) {
-            const auto second = static_cast<unsigned char>(result[i + 1]);
-            if (second >= 0x80 && second <= 0x9e && second != 0x97) {
-                result[i + 1] = static_cast<char>(second + 0x20);
-            }
-        }
-    }
+    for (std::size_t i = 0; i < result.size(); ++i) result[i] = static_cast<char>(foldedByte(text, i));
     return result;
 }
 
@@ -208,8 +220,8 @@ MusicLibrary scanMusic(const std::string& root, const std::string& appRoot,
     if (!library.available || (cancelled && cancelled())) return library;
     std::sort(library.folders.begin(), library.folders.end());
     std::sort(library.tracks.begin(), library.tracks.end(), [](const Track& a, const Track& b) {
-        const auto left = foldText(a.title), right = foldText(b.title);
-        return left == right ? a.path < b.path : left < right;
+        const auto order = compareTitles(a.title, b.title);
+        return order == 0 ? a.path < b.path : order < 0;
     });
     if (validCache && library.reused == library.tracks.size() && index.size() == library.tracks.size()) {
         library.cacheSaved = hasLibraryCatalogue(library.root, appRoot) ||
