@@ -5,7 +5,7 @@
 
 namespace poket::music {
 
-enum class AudioCommand { None, Tone, Wav, TogglePause, Stop, Exit };
+enum class AudioCommand { None, Tone, Wav, Mp3, Vorbis, TogglePause, SeekBack, SeekForward, Stop, Exit };
 
 class AudioEngine {
 public:
@@ -16,6 +16,8 @@ public:
 
     void send(AudioCommand command);
     const char* status() const { return status_.load(); }
+    unsigned elapsed() const { return elapsed_.load(); }
+    unsigned duration() const { return duration_.load(); }
 
 private:
     void run();
@@ -27,6 +29,8 @@ private:
     std::atomic<AudioCommand> command_{AudioCommand::None};
     std::atomic<bool> suspended_{false};
     std::atomic<const char*> status_{"Idle"};
+    std::atomic<unsigned> elapsed_{0};
+    std::atomic<unsigned> duration_{0};
 };
 
 } // namespace poket::music

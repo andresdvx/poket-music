@@ -15,10 +15,10 @@ APP_AUTHOR := Poket Music contributors
 ARCH := -march=armv6k -mtune=mpcore -mfloat-abi=hard -mtp=soft
 CXXFLAGS := $(ARCH) -std=c++17 -O2 -g -Wall -Wextra -mword-relocations \
             -ffunction-sections -fno-rtti -fno-exceptions -D__3DS__ \
-            -Iinclude -I$(CTRULIB)/include
+            -Iinclude -I$(CTRULIB)/include -isystem third_party/minimp3 -isystem third_party/stb
 LDFLAGS := -specs=3dsx.specs -g $(ARCH) -Wl,-Map,build/poket-music.map
 LD := $(CXX)
-OFILES := build/main.o build/audio_engine.o build/wav.o
+OFILES := build/main.o build/audio_engine.o build/wav.o build/mp3.o build/vorbis.o build/stb_vorbis.o
 LIBPATHS := -L$(CTRULIB)/lib
 LIBS := -lctru -lm
 _3DSXFLAGS := --smdh=poket-music.smdh
@@ -31,6 +31,10 @@ poket-music.elf: $(OFILES) Makefile
 
 build/%.o: source/%.cpp Makefile | build
 	$(CXX) $(CXXFLAGS) -MMD -MP -c $< -o $@
+
+build/stb_vorbis.o: third_party/stb/stb_vorbis.c Makefile | build
+	$(CC) $(ARCH) -std=c99 -O2 -mword-relocations -ffunction-sections \
+		-DSTB_VORBIS_NO_PUSHDATA_API -c $< -o $@
 
 build:
 	mkdir -p $@

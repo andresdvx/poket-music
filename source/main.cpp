@@ -15,13 +15,17 @@ public:
     Graphics& operator=(const Graphics&) = delete;
 };
 
-void drawMenu(Screen screen, const char* audioStatus) {
+void drawMenu(Screen screen, const AudioEngine& audio) {
     consoleClear();
     if (screen == Screen::AudioTest) {
-        std::printf("Audio test menu\n\n%s\n\n"
-                    "[A] Play test tone\n[Y] Play /Music/test.wav\n"
+        const auto elapsed = audio.elapsed();
+        const auto duration = audio.duration();
+        std::printf("Audio test menu\n\n%s\n%u:%02u / %u:%02u\n\n"
+                    "[A] Test tone\n[Y] /Music/test.wav\n"
+                    "[Up] /Music/test.mp3\n[Down] /Music/test.ogg\n"
+                    "[Left/Right] Seek 5 seconds\n"
                     "[X] Pause / resume\n[L] Stop\n[B] Back\n[START] Exit\n",
-                    audioStatus);
+                    audio.status(), elapsed / 60, elapsed % 60, duration / 60, duration % 60);
     } else {
         std::puts("Welcome to Poket Music!\n\n[A] Audio test menu\n[START] Exit");
     }
@@ -41,7 +45,9 @@ int run() {
     AudioEngine audio;
     auto screen = Screen::Home;
     const char* displayedStatus = audio.status();
-    drawMenu(screen, displayedStatus);
+    unsigned displayedElapsed = audio.elapsed();
+    unsigned displayedDuration = audio.duration();
+    drawMenu(screen, audio);
 
     while (aptMainLoop()) {
         hidScanInput();
@@ -56,7 +62,9 @@ int run() {
             }
             screen = next;
             displayedStatus = audio.status();
-            drawMenu(screen, displayedStatus);
+            displayedElapsed = audio.elapsed();
+            displayedDuration = audio.duration();
+            drawMenu(screen, audio);
         } else if (screen == Screen::AudioTest) {
             if (keys & KEY_L) {
                 audio.send(AudioCommand::Stop);
@@ -64,13 +72,25 @@ int run() {
                 audio.send(AudioCommand::Tone);
             } else if (keys & KEY_Y) {
                 audio.send(AudioCommand::Wav);
+            } else if (keys & KEY_DUP) {
+                audio.send(AudioCommand::Mp3);
+            } else if (keys & KEY_DDOWN) {
+                audio.send(AudioCommand::Vorbis);
+            } else if (keys & KEY_DLEFT) {
+                audio.send(AudioCommand::SeekBack);
+            } else if (keys & KEY_DRIGHT) {
+                audio.send(AudioCommand::SeekForward);
             } else if (keys & KEY_X) {
                 audio.send(AudioCommand::TogglePause);
             }
             const auto* status = audio.status();
-            if (displayedStatus != status) {
+            const auto elapsed = audio.elapsed();
+            const auto duration = audio.duration();
+            if (displayedStatus != status || displayedElapsed != elapsed || displayedDuration != duration) {
                 displayedStatus = status;
-                drawMenu(screen, displayedStatus);
+                displayedElapsed = elapsed;
+                displayedDuration = duration;
+                drawMenu(screen, audio);
             }
         }
         gspWaitForVBlank();

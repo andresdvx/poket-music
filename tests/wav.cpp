@@ -64,6 +64,10 @@ int main(int argc, char** argv) {
     assert(wav.read(samples, 2, frames) && frames == 2 && samples[0] == -32768 && samples[1] == 0);
     assert(wav.read(samples, 2, frames) && frames == 1 && samples[0] == 32512);
     assert(wav.read(samples, 2, frames) && frames == 0);
+    assert(wav.frames() == 3 && !wav.seek(4));
+    assert(wav.seek(1) && wav.read(samples, 2, frames) && frames == 2);
+    assert(samples[0] == 0 && samples[1] == 32512);
+    assert(wav.seek(3) && wav.read(samples, 2, frames) && frames == 0);
     wav.close();
 
     file.write(fixture(2, 16, {0, 128, 255, 127, 1, 0, 255, 255}));

@@ -28,7 +28,8 @@ void WavReader::close() {
         std::fclose(file_);
         file_ = nullptr;
     }
-    channels_ = rate_ = bytesPerSample_ = remaining_ = 0;
+    channels_ = rate_ = bytesPerSample_ = remaining_ = dataBytes_ = 0;
+    dataOffset_ = 0;
 }
 
 bool WavReader::open(const char* path) {
@@ -89,7 +90,8 @@ bool WavReader::open(const char* path) {
                 if (!channels_ || !length || length % (channels_ * bytesPerSample_)) {
                     return false;
                 }
-                remaining_ = length;
+                dataOffset_ = static_cast<long>(position + 8);
+                remaining_ = dataBytes_ = length;
                 return true;
             }
             position = next;
@@ -102,6 +104,22 @@ bool WavReader::open(const char* path) {
     }
     close();
     return false;
+}
+
+std::uint64_t WavReader::frames() const {
+    return file_ ? dataBytes_ / (channels_ * bytesPerSample_) : 0;
+}
+
+bool WavReader::seek(std::uint64_t frame) {
+    if (!file_ || frame > frames()) {
+        return false;
+    }
+    const auto offset = static_cast<std::uint32_t>(frame * channels_ * bytesPerSample_);
+    if (std::fseek(file_, dataOffset_ + static_cast<long>(offset), SEEK_SET)) {
+        return false;
+    }
+    remaining_ = dataBytes_ - offset;
+    return true;
 }
 
 bool WavReader::read(std::int16_t* pcm, std::size_t capacity, std::size_t& frames) {
